@@ -714,8 +714,8 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
           principal: call.body.principal?.name,
           operation: call.operation,
           resources: call.body.resources,
-          now,
-          then,
+          today: now,
+          draft: then,
         });
       }
     }
