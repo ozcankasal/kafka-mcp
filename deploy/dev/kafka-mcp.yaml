@@ -1,0 +1,48 @@
+# Configuration of the development gateway. It works from the host as it is, and in a container
+# with the variables that compose.yaml sets.
+server:
+  host: ${LISTEN_HOST:-127.0.0.1}
+  port: ${PORT:-8700}
+  public_url: ${PUBLIC_URL:-http://localhost:8700}
+  # Only for the container, whose port is published on 127.0.0.1 alone.
+  allow_insecure_http: true
+  data_dir: ${DATA_DIR:-../../.local/data}
+
+clusters:
+  - id: dev
+    name: Development
+    environment: development
+    bootstrap:
+      - ${KAFKA_1:-localhost:19091}
+      - ${KAFKA_2:-localhost:19092}
+      - ${KAFKA_3:-localhost:19093}
+    tls:
+      ca_file: ${PKI_DIR:-../../.local/pki}/gateway-reader/ca.crt
+    # Three Kafka principals, so that a read can never change anything, whatever the gateway does.
+    identities:
+      reader:
+        principal: User:gateway-reader
+        cert_file: ${PKI_DIR:-../../.local/pki}/gateway-reader/tls.crt
+        key_file: ${PKI_DIR:-../../.local/pki}/gateway-reader/tls.key
+      operator:
+        principal: User:gateway-operator
+        cert_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.crt
+        key_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.key
+      admin:
+        principal: User:gateway-admin
+        cert_file: ${PKI_DIR:-../../.local/pki}/gateway-admin/tls.crt
+        key_file: ${PKI_DIR:-../../.local/pki}/gateway-admin/tls.key
+    protected_principals: ["User:platform-admin"]
+    connect:
+      url: ${CONNECT_URL:-https://localhost:18083}
+      tls:
+        ca_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/ca.crt
+        cert_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.crt
+        key_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.key
+      allowed_plugins:
+        - org.apache.kafka.connect.file.FileStreamSinkConnector
+        - org.apache.kafka.connect.file.FileStreamSourceConnector
+
+assistant:
+  # "recorded" needs no model and no key. See docs/assistant.md for anthropic and openai.
+  provider: ${ASSISTANT_PROVIDER:-recorded}

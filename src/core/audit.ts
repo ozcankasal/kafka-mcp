@@ -53,6 +53,8 @@ type Row = Omit<AuditRecord, 'body'> & { body: string };
 
 export interface AuditFilter {
   principal?: string | undefined;
+  /** Only entries of these principals, for people who may not read the whole log. */
+  among?: string[] | undefined;
   cluster?: string | undefined;
   operation?: string | undefined;
   decision?: string | undefined;
@@ -152,6 +154,16 @@ export class AuditLog {
     return this.#db.get<{ n: number }>(`SELECT count(*) AS n FROM audit WHERE ${where}`, ...params)?.n ?? 0;
   }
 
+  /** Decisions per principal and hour, for the overview. */
+  activity(since: number): { principal_id: string; hour: number; decision: string; count: number }[] {
+    return this.#db.all(
+      `SELECT principal_id, (at / 3600000) * 3600000 AS hour, decision, count(*) AS count FROM audit
+       WHERE at >= ? AND kind IN ('call', 'intent') AND decision <> 'none' AND principal_id IS NOT NULL
+       GROUP BY principal_id, hour, decision ORDER BY hour`,
+      since,
+    );
+  }
+
   /** Oldest first and in batches, so an export never holds the whole log in memory. */
   *export(filter: AuditFilter): Generator<AuditRecord> {
     const { where, params } = buildFilter({ ...filter, before: undefined });
@@ -244,6 +256,10 @@ function buildFilter(filter: AuditFilter): { where: string; params: (string | nu
     params.push(value);
   };
   add('principal_id = ?', filter.principal);
+  if (filter.among) {
+    clauses.push(`principal_id IN (${filter.among.map(() => '?').join(', ') || 'NULL'})`);
+    params.push(...filter.among);
+  }
   add('cluster = ?', filter.cluster);
   add('operation = ?', filter.operation);
   add('decision = ?', filter.decision);
