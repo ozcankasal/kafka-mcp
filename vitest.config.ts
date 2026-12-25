@@ -9,7 +9,18 @@ export default defineConfig({
     projects: [
       project('unit', ['test/unit/**/*.test.ts']),
       // Needs the cluster of compose.yaml.
-      project('cluster', ['test/cluster/**/*.test.ts'], { testTimeout: 30_000, hookTimeout: 30_000 }),
+      project('cluster', ['test/cluster/**/*.test.ts'], {
+        testTimeout: 60_000,
+        hookTimeout: 30_000,
+        setupFiles: ['test/support/record-calls.ts'],
+      }),
+      // Changes the cluster itself, so it runs alone.
+      project('disruptive', ['test/disruptive/**/*.test.ts'], {
+        testTimeout: 90_000,
+        setupFiles: ['test/support/record-calls.ts'],
+      }),
+      // Reads what the live tests called, so it runs after them.
+      project('coverage', ['test/coverage/**/*.test.ts']),
       project('personas', ['test/personas/**/*.test.ts'], { testTimeout: 45_000, hookTimeout: 45_000 }),
     ],
   },

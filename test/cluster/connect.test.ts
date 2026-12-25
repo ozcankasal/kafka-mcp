@@ -100,6 +100,15 @@ describe('Kafka Connect', () => {
     ).toBe('verified');
   });
 
+  it('replaces all settings', async () => {
+    const { 'value.converter': _, ...fewer } = config;
+    const replaced = await gateway.approved(admin, 'kafka_apply_connector', { connector, config: fewer });
+    expect(replaced.status).toBe('verified');
+    expect(replaced.plan!.changes.map(c => c.what)).toEqual(['errors.tolerance', 'value.converter']);
+    const now = await gateway.ok(admin, 'kafka_describe_connector', { connector });
+    expect(now.config).not.toHaveProperty('value.converter');
+  });
+
   it('changes offsets only while the connector is stopped', async () => {
     const offsets = [
       { partition: { kafka_topic: 'orders.shipped', kafka_partition: 0 }, offset: { kafka_offset: 5 } },

@@ -110,10 +110,12 @@ describe('SCRAM users', () => {
     const made = await gateway.approved(admin, 'kafka_alter_scram_user', { user, change: 'set_password' });
     const password = reveal(made.result.secret.reveal_in_console);
     expect(JSON.stringify([made, gateway.audit.query({}), gateway.changes.list()])).not.toContain(password);
-    const listed = await gateway.ok(admin, 'kafka_list_credentials');
-    expect(listed.scram_users.find((u: { user: string }) => u.user === user).credentials).toEqual([
-      { mechanism: 'SCRAM-SHA-512', iterations: 8192 },
-    ]);
+    // Any broker may answer, and the news travels between them.
+    const listed = await eventually(async () => {
+      const { scram_users } = await gateway.ok(admin, 'kafka_list_credentials');
+      return scram_users.find((u: { user: string }) => u.user === user);
+    });
+    expect(listed.credentials).toEqual([{ mechanism: 'SCRAM-SHA-512', iterations: 8192 }]);
     const client = scramClient(user, password);
     await eventually(async () => (await client.metadata([])).brokers.length === 3);
     await client.close();

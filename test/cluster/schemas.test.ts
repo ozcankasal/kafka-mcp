@@ -110,6 +110,15 @@ describe('Schema Registry', () => {
     await gateway.approved(admin, 'kafka_set_schema_compatibility', { subject, mode: 'READWRITE' });
   });
 
+  it('changes the rules of the whole registry', async () => {
+    const set = (level: string) =>
+      gateway.approved(admin, 'kafka_set_schema_compatibility', { level, mode: 'READWRITE' });
+    const changed = await set('FULL');
+    expect(changed).toMatchObject({ status: 'verified', plan: { changes: [{ before: 'BACKWARD' }, {}] } });
+    expect((await gateway.ok(admin, 'kafka_list_subjects', { prefix: subject })).compatibility).toBe('FULL');
+    expect((await set('BACKWARD')).status).toBe('verified');
+  });
+
   it('shows a caller only the subjects of their role', async () => {
     const reader = gateway.caller('Reader', [allow(['schemas.read'], [`subject:${subject}`])]);
     const { subjects } = await gateway.ok(reader, 'kafka_list_subjects');
