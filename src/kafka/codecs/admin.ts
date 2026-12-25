@@ -192,3 +192,47 @@ export const unregisterControllerV0 = createAPI<[controllerId: number], StatusRe
   (controllerId: number) => Writer.create().appendInt32(controllerId).appendTaggedFields(),
   parseStatus,
 );
+
+// ── DescribeCluster (60) v2 ──────────────────────────────────────────────────
+
+export interface ClusterBroker {
+  brokerId: number;
+  host: string;
+  port: number;
+  rack: string | null;
+  /** Registered, but not part of the cluster at the moment: stopped, starting or cut off. */
+  isFenced: boolean;
+}
+
+export const describeClusterV2 = createAPI<[], { clusterId: string; brokers: ClusterBroker[] }>(
+  60,
+  2,
+  () =>
+    Writer.create()
+      .appendBoolean(false) // authorized operations
+      .appendInt8(1) // brokers, not controllers
+      .appendBoolean(true) // fenced brokers too
+      .appendTaggedFields(),
+  (_correlationId, apiKey, apiVersion, reader) => {
+    reader.readInt32();
+    const errorCode = reader.readInt16();
+    const errorMessage = reader.readNullableString();
+    reader.readInt8(); // endpoint type
+    const clusterId = reader.readString();
+    reader.readInt32(); // controller id
+    const brokers = reader.readArray(r => ({
+      brokerId: r.readInt32(),
+      host: r.readString(),
+      port: r.readInt32(),
+      rack: r.readNullableString(),
+      isFenced: r.readBoolean(),
+    }));
+    reader.readInt32(); // authorized operations
+    reader.readTaggedFields();
+    const response = { clusterId, brokers };
+    if (errorCode !== 0) {
+      throw new ResponseError(apiKey, apiVersion, { '/': [errorCode, errorMessage] }, response);
+    }
+    return response;
+  },
+);

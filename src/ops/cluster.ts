@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { onCluster, read, write } from './define.ts';
-import { brokersDown, check, configs, count, describeQuorum, reassignments } from './shared.ts';
+import { brokers, brokersDown, check, configs, count, describeQuorum, reassignments } from './shared.ts';
 
 interface ApiVersions {
   apiKeys: { apiKey: number; name: string; minVersion: number; maxVersion: number }[];
@@ -29,8 +29,9 @@ export const describeCluster = read({
   example: {},
   needs: () => [onCluster('cluster.read')],
   run: async ({ kafka, cluster }, input) => {
-    const [metadata, quorum, versions] = await Promise.all([
+    const [metadata, nodes, quorum, versions] = await Promise.all([
       kafka.metadata([]),
+      brokers(kafka),
       describeQuorum(kafka),
       apiVersions(kafka),
     ]);
@@ -39,9 +40,7 @@ export const describeCluster = read({
       id: cluster.id,
       kafka_cluster_id: metadata.clusterId,
       environment: cluster.environment,
-      brokers: metadata.brokers
-        .toSorted((a, b) => a.nodeId - b.nodeId)
-        .map(b => ({ id: b.nodeId, address: `${b.host}:${b.port}`, rack: b.rack })),
+      brokers: nodes,
       quorum,
       features: (versions.supportedFeatures ?? []).map(f => ({
         name: f.name,

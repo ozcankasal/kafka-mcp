@@ -63,6 +63,7 @@ const admin = (user: string): Entry[] => [
     'kafka-1',
     'kafka-2',
     'kafka-3',
+    'kafka-4',
     'gateway-reader',
     'gateway-operator',
     'gateway-admin',
@@ -92,6 +93,8 @@ const applications: Entry[] = [
   ['ALLOW', 'billing-service', 'TOPIC', 'orders.*', ['READ', 'DESCRIBE']],
   ['ALLOW', 'billing-service', 'TOPIC', 'payments.*', ['READ', 'WRITE', 'DESCRIBE']],
   ['ALLOW', 'billing-service', 'GROUP', 'billing-service', ['READ', 'DESCRIBE']],
+  ['ALLOW', 'word-count', 'TOPIC', 'streams-*', ['CREATE', 'READ', 'WRITE', 'DESCRIBE', 'DESCRIBE_CONFIGS']],
+  ['ALLOW', 'word-count', 'GROUP', 'streams-*', ['READ', 'DESCRIBE']],
 ];
 
 export function developmentAcls() {

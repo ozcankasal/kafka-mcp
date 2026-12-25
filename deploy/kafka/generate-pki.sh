@@ -38,13 +38,13 @@ issue() {
   echo "pki: issued $name"
 }
 
-for node in kafka-1 kafka-2 kafka-3; do
+for node in kafka-1 kafka-2 kafka-3 kafka-4; do
   issue brokers "$node" serverAuth,clientAuth "DNS:$node,DNS:localhost,IP:127.0.0.1"
 done
 for service in connect schema-registry; do
   issue clients "$service" serverAuth,clientAuth "DNS:$service,DNS:localhost,IP:127.0.0.1"
 done
-for client in platform-admin gateway-reader gateway-operator gateway-admin orders-service billing-service; do
+for client in platform-admin gateway-reader gateway-operator gateway-admin orders-service billing-service word-count; do
   issue clients "$client" clientAuth
 done
 

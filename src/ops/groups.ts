@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { KafkaClient } from '../kafka/client.ts';
-import { streamsGroupDescribeV0 } from '../kafka/codecs/streams-group.ts';
+import { type StreamsTasks, streamsGroupDescribeV0 } from '../kafka/codecs/streams-group.ts';
 import { errorName } from '../kafka/protocol-errors.ts';
 import { GatewayError, missing, on, paginate, precondition, read, until, write } from './define.ts';
 import {
@@ -28,6 +28,16 @@ interface Member {
   client_id: string;
   host: string;
   partitions: { topic: string; partitions: number[] }[];
+  /** Streams groups only. */
+  tasks?: Record<'active' | 'standby' | 'warmup', string[]>;
+}
+
+/** One part of a streams application, which runs once per partition of what it reads. */
+interface Subtopology {
+  id: string;
+  reads: string[];
+  repartitions: string[];
+  state: string[];
 }
 
 interface GroupView {
@@ -35,6 +45,7 @@ interface GroupView {
   assignor: string | null;
   epoch: number | null;
   members: Member[];
+  topology?: Subtopology[];
 }
 
 /** Partition assignment of a classic member: version, topics with partitions, user data. */
@@ -104,16 +115,35 @@ async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupV
     const { groups } = await kafka.call(streamsGroupDescribeV0, [[group.group]], options);
     const found = groups[0]!;
     check(found.errorCode, found.errorMessage, options.operation);
+    const topology = (found.topology?.subtopologies ?? []).map(s => ({
+      id: s.id,
+      reads: [...s.sourceTopics, ...s.repartitionSourceTopics.map(t => t.name)],
+      repartitions: s.repartitionSinkTopics,
+      state: s.stateChangelogTopics.map(t => t.name),
+    }));
+    const names = (tasks: StreamsTasks[]) =>
+      tasks.flatMap(t => t.partitions.map(p => `${t.subtopologyId}_${p}`));
     return {
       state: found.groupState,
       assignor: null,
       epoch: found.groupEpoch,
+      topology,
       members: found.members.map(m => ({
         id: m.memberId,
         instance_id: m.instanceId,
         client_id: m.clientId,
         host: m.clientHost,
-        partitions: [],
+        partitions: m.assignment.active.flatMap(task =>
+          (topology.find(s => s.id === task.subtopologyId)?.reads ?? []).map(name => ({
+            topic: name,
+            partitions: task.partitions,
+          })),
+        ),
+        tasks: {
+          active: names(m.assignment.active),
+          standby: names(m.assignment.standby),
+          warmup: names(m.assignment.warmup),
+        },
       })),
     };
   }
@@ -314,6 +344,7 @@ export const describeGroups = read({
           if (!group) throw missing('Group', name, 'kafka_list_groups');
           const [view, list] = await Promise.all([describe(kafka, group), positions(kafka, group)]);
           const seen = (t: { topic: string }) => can('topics.read', 'topic', t.topic);
+          const names = (topics: string[]) => topics.filter(t => can('topics.read', 'topic', t));
           return {
             group: name,
             type: group.type,
@@ -324,6 +355,16 @@ export const describeGroups = read({
             total_lag: list.some(p => p.lag !== null) ? list.reduce((n, p) => n + (p.lag ?? 0n), 0n) : null,
             diagnosis: diagnose(view, list),
             members: view.members.map(m => ({ ...m, partitions: m.partitions.filter(seen) })),
+            ...(view.topology
+              ? {
+                  topology: view.topology.map(s => ({
+                    id: s.id,
+                    reads: names(s.reads),
+                    repartitions: names(s.repartitions),
+                    state: names(s.state),
+                  })),
+                }
+              : {}),
             offsets: list
               .filter(seen)
               .sort((a, b) => (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : a.partition - b.partition)),

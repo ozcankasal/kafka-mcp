@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { KafkaClient, MetadataTopic } from '../kafka/client.ts';
+import { describeClusterV2 } from '../kafka/codecs/admin.ts';
 import { errorMessage, errorName } from '../kafka/protocol-errors.ts';
 import { GatewayError, missing } from './define.ts';
 
@@ -327,16 +328,52 @@ export async function groupsUsing(
 }
 
 /** Brokers that should exist, because the quorum or a partition refers to them, but do not answer. */
-export async function brokersDown(kafka: KafkaClient): Promise<number[]> {
-  const [metadata, quorum] = await Promise.all([kafka.metadata(null), describeQuorum(kafka)]);
-  const live = new Set(metadata.brokers.map(b => b.nodeId));
-  const expected = new Set([
-    ...metadata.topics.flatMap(t => t.partitions.flatMap(p => p.replicaNodes)),
-    ...quorum.observers.map(o => o.id),
-    // A voter that is also a broker shows up as a replica of something. A pure controller does not.
-  ]);
-  return [...expected].filter(id => !live.has(id)).sort((a, b) => a - b);
+export interface Broker {
+  id: number;
+  address: string | null;
+  rack: string | null;
+  state: 'up' | 'down';
 }
+
+/** Every broker that is registered, whether it runs or not. */
+export async function brokers(kafka: KafkaClient): Promise<Broker[]> {
+  if (await kafka.supports(describeClusterV2.key, 2)) {
+    const response = await kafka.call(describeClusterV2, [], { operation: 'listing brokers' });
+    return response.brokers
+      .map(b => ({
+        id: b.brokerId,
+        address: b.port > 0 ? `${b.host}:${b.port}` : null,
+        rack: b.rack,
+        state: b.isFenced ? ('down' as const) : ('up' as const),
+      }))
+      .sort((a, b) => a.id - b.id);
+  }
+  // Before Kafka 4.0 only running brokers are listed. The others show up as replicas and observers.
+  const [metadata, quorum] = await Promise.all([
+    kafka.metadata(null),
+    describeQuorum(kafka).catch(() => undefined),
+  ]);
+  const running = new Map(metadata.brokers.map(b => [b.nodeId, b]));
+  const expected = new Set([
+    ...running.keys(),
+    ...metadata.topics.flatMap(t => t.partitions.flatMap(p => p.replicaNodes)),
+    ...(quorum?.observers.map(o => o.id) ?? []),
+  ]);
+  return [...expected]
+    .sort((a, b) => a - b)
+    .map(id => {
+      const b = running.get(id);
+      return {
+        id,
+        address: b ? `${b.host}:${b.port}` : null,
+        rack: b?.rack ?? null,
+        state: b ? ('up' as const) : ('down' as const),
+      };
+    });
+}
+
+export const brokersDown = async (kafka: KafkaClient): Promise<number[]> =>
+  (await brokers(kafka)).filter(b => b.state === 'down').map(b => b.id);
 
 export interface QuorumNode {
   id: number;

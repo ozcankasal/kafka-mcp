@@ -83,6 +83,7 @@ export class KafkaClient {
   readonly mutating: boolean;
   readonly #base: Base;
   #brokers = new Map<number, Broker>();
+  #versions: Promise<Map<number, number>> | undefined;
 
   constructor(clientId: string, identity: KafkaIdentityOptions, mutating: boolean) {
     this.mutating = mutating;
@@ -178,6 +179,22 @@ export class KafkaClient {
 
   async brokerIds(): Promise<number[]> {
     return (await this.metadata()).brokers.map(b => b.nodeId).sort((a, b) => a - b);
+  }
+
+  /** Whether the brokers understand this version of an API. */
+  async supports(key: number, version: number): Promise<boolean> {
+    this.#versions ??= this.call<{ apiKeys: { apiKey: number; maxVersion: number }[] }>(
+      'ApiVersions',
+      ['kafka-mcp', '1.0'],
+      { operation: 'reading supported APIs' },
+    ).then(({ apiKeys }) => new Map(apiKeys.map(a => [a.apiKey, a.maxVersion])));
+    const versions = this.#versions;
+    try {
+      return ((await versions).get(key) ?? -1) >= version;
+    } catch (error) {
+      this.#versions = undefined;
+      throw error;
+    }
   }
 
   coordinators(type: keyof typeof FindCoordinatorKeyTypes, keys: string[]): Promise<Map<number, string[]>> {

@@ -66,6 +66,19 @@ services:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-3 } }
     healthcheck: *broker-health
 
+  # Optional: a node that joins and leaves again. The tests use it to change the quorum.
+  kafka-4:
+    <<: *broker
+    profiles: [spare]
+    hostname: kafka-4
+    restart: "no"
+    environment: { <<: *broker-env, NODE_ID: 4, INITIAL_CONTROLLERS: "" }
+    ports: ["127.0.0.1:19094:19094", "127.0.0.1:19194:19194"]
+    volumes:
+      - kafka-4:/var/lib/kafka/data
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-4 } }
+    healthcheck: *broker-health
+
   connect:
     <<: *kafka-image
     command: /opt/dev/start-connect.sh
@@ -79,6 +92,24 @@ services:
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: connect } }
     # Connect creates its own topics, for which it needs the ACLs of the seed step.
+    depends_on:
+      kafka-1: { condition: service_healthy }
+      kafka-2: { condition: service_healthy }
+      kafka-3: { condition: service_healthy }
+
+  # Optional: docker compose --profile streams up
+  word-count:
+    <<: *kafka-image
+    command: /opt/dev/start-streams.sh
+    profiles: [streams]
+    hostname: word-count
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      KAFKA_HEAP_OPTS: -Xms96m -Xmx192m
+    volumes:
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: word-count } }
     depends_on:
       kafka-1: { condition: service_healthy }
       kafka-2: { condition: service_healthy }
@@ -133,3 +164,4 @@ volumes:
   kafka-1:
   kafka-2:
   kafka-3:
+  kafka-4:

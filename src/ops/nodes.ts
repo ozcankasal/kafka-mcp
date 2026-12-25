@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { addRaftVoterV0, removeRaftVoterV0, unregisterControllerV0 } from '../kafka/codecs/admin.ts';
-import { onCluster, precondition, until, write } from './define.ts';
-import { describeQuorum } from './shared.ts';
+import { missing, onCluster, precondition, until, write } from './define.ts';
+import { brokers, describeQuorum } from './shared.ts';
 
 export const unregisterNode = write({
   name: 'kafka_unregister_node',
@@ -19,10 +19,11 @@ export const unregisterNode = write({
   example: { kind: 'broker', id: 7 },
   needs: () => [onCluster('cluster.nodes.alter')],
   plan: async ({ kafka }, input) => {
-    const metadata = await kafka.metadata(null);
     if (input.kind === 'broker') {
-      const live = metadata.brokers.some(b => b.nodeId === input.id);
-      precondition(!live, `Broker ${input.id} is running. Stop it for good first.`);
+      const [metadata, nodes] = await Promise.all([kafka.metadata(null), brokers(kafka)]);
+      const broker = nodes.find(b => b.id === input.id);
+      if (!broker) throw missing('Broker', String(input.id), 'kafka_describe_cluster');
+      precondition(broker.state === 'down', `Broker ${input.id} is running. Stop it for good first.`);
       const holding = metadata.topics.filter(t => t.partitions.some(p => p.replicaNodes.includes(input.id)));
       precondition(
         holding.length === 0,
@@ -50,13 +51,18 @@ export const unregisterNode = write({
       state: null,
     };
   },
-  apply: async ({ writer }, input) => {
+  apply: async ({ kafka, writer }, input) => {
     const options = { operation: `unregistering ${input.kind} ${input.id}` };
-    if (input.kind === 'broker') await writer.call('UnregisterBroker', [input.id], options);
-    else await writer.call(unregisterControllerV0, [input.id], options);
+    if (input.kind === 'controller') {
+      await writer.call(unregisterControllerV0, [input.id], options);
+      // Kafka lists registered controllers to other controllers only, so there is nothing to read back.
+      return { status: 'accepted_pending', summary: `Kafka accepted to unregister controller ${input.id}.` };
+    }
+    await writer.call('UnregisterBroker', [input.id], options);
+    const gone = await until(async () => !(await brokers(kafka)).some(b => b.id === input.id));
     return {
-      status: 'verified',
-      summary: `${input.kind === 'broker' ? 'Broker' : 'Controller'} ${input.id} is unregistered.`,
+      status: gone ? 'verified' : 'accepted_pending',
+      summary: `Broker ${input.id} is ${gone ? 'no longer registered' : 'being unregistered'}.`,
     };
   },
 });
