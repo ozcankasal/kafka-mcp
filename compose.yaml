@@ -66,6 +66,56 @@ services:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-3 } }
     healthcheck: *broker-health
 
+  # ACLs, topics and invented records. Running it again changes nothing that exists already.
+  seed:
+    image: kafka-mcp/seed:dev
+    build: { context: ., target: seed }
+    pull_policy: build
+    environment:
+      BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      PKI_DIR: /pki
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: platform-admin } }
+    depends_on: &brokers-ready
+      kafka-1: { condition: service_healthy }
+      kafka-2: { condition: service_healthy }
+      kafka-3: { condition: service_healthy }
+
+  gateway:
+    image: kafka-mcp/gateway:dev
+    build: { context: ., target: development }
+    pull_policy: build
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      LISTEN_HOST: 0.0.0.0
+      PUBLIC_URL: http://localhost:${GATEWAY_PORT:-8700}
+      KAFKA_1: kafka-1:9092
+      KAFKA_2: kafka-2:9092
+      KAFKA_3: kafka-3:9092
+      PKI_DIR: /pki
+      CONNECT_URL: https://connect:8083
+      SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL:-}
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-recorded}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_BASE_URL: ${ASSISTANT_BASE_URL:-}
+      # Handed over from your shell when they are set there.
+      ANTHROPIC_API_KEY:
+      OPENAI_API_KEY:
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8700}:8700"]
+    volumes:
+      - gateway:/data
+      - { type: volume, source: pki, target: /pki/gateway-reader, read_only: true, volume: { subpath: gateway-reader } }
+      - { type: volume, source: pki, target: /pki/gateway-operator, read_only: true, volume: { subpath: gateway-operator } }
+      - { type: volume, source: pki, target: /pki/gateway-admin, read_only: true, volume: { subpath: gateway-admin } }
+    depends_on:
+      seed: { condition: service_completed_successfully }
+
   # Optional: a node that joins and leaves again. The tests use it to change the quorum.
   kafka-4:
     <<: *broker
@@ -93,9 +143,7 @@ services:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: connect } }
     # Connect creates its own topics, for which it needs the ACLs of the seed step.
     depends_on:
-      kafka-1: { condition: service_healthy }
-      kafka-2: { condition: service_healthy }
-      kafka-3: { condition: service_healthy }
+      seed: { condition: service_completed_successfully }
 
   # Optional: docker compose --profile streams up
   word-count:
@@ -111,9 +159,7 @@ services:
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: word-count } }
     depends_on:
-      kafka-1: { condition: service_healthy }
-      kafka-2: { condition: service_healthy }
-      kafka-3: { condition: service_healthy }
+      seed: { condition: service_completed_successfully }
 
   # Optional: docker compose --profile schemas up
   schema-registry:
@@ -155,12 +201,11 @@ services:
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: schema-registry } }
     depends_on:
-      kafka-1: { condition: service_healthy }
-      kafka-2: { condition: service_healthy }
-      kafka-3: { condition: service_healthy }
+      seed: { condition: service_completed_successfully }
 
 volumes:
   pki:
+  gateway:
   kafka-1:
   kafka-2:
   kafka-3:

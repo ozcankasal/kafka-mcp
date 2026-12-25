@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { murmur2 } from '@platformatic/kafka';
 import { KafkaClient } from '../../src/kafka/client.ts';
 import { until } from '../../src/ops/define.ts';
-import { bounds, topic } from '../../src/ops/shared.ts';
+import { bounds, everyBroker, topic } from '../../src/ops/shared.ts';
 import { developmentAcls } from './acls.ts';
 
 const pki = process.env.PKI_DIR ?? '.local/pki/platform-admin';
@@ -121,7 +121,7 @@ async function createTopics(): Promise<void> {
     { operation: 'creating the sample topics' },
   );
   for (const [name] of missing) {
-    await until(async () => (await topic(kafka, name)).partitions.every(p => p.leaderId >= 0));
+    await until(() => everyBroker(kafka, name, t => t?.partitions.every(p => p.leaderId >= 0)));
   }
 }
 

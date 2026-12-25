@@ -53,3 +53,5 @@ clusters:
 assistant:
   # "recorded" needs no model and no key. See docs/assistant.md for anthropic and openai.
   provider: ${ASSISTANT_PROVIDER:-recorded}
+  model: ${ASSISTANT_MODEL:-}
+  base_url: ${ASSISTANT_BASE_URL:-}

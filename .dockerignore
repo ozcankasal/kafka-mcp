@@ -1,0 +1,10 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!LICENSE
+!src
+!console
+!deploy/dev
+console/node_modules
+console/dist

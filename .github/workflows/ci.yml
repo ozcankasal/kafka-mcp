@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  # Everything that needs Kafka: three brokers with mutual TLS, Connect, a Schema Registry and a
+  # streams application.
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: docker compose --profile schemas --profile streams up -d --wait
+      - run: npm run dev:pki
+      - run: npm run test:cluster
+      - run: npm run test:personas
+      - run: npm run test:e2e
+      - run: npm run test:disruptive
+      # Compares the published coverage list with the protocol calls of the runs above.
+      - run: npm run test:coverage
+      - if: failure()
+        run: docker compose logs --tail 200
+      - if: failure()
+        uses: actions/upload-artifact@v5
+        with: { name: browser-traces, path: test-results, if-no-files-found: ignore }
