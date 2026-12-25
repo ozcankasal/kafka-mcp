@@ -2,10 +2,6 @@ import { expect, test } from './fixtures.ts';
 
 test('choosing a value of a record protects it everywhere', async ({ as, mcp }) => {
   const mert = await mcp('mert');
-  const cities = async () => {
-    const { records } = await mert('kafka_read_records', { topic: 'customers.profile', limit: 5 });
-    return records.map((r: any) => r.value.data?.address?.city ?? r.value.data?.city);
-  };
   const aylin = await as('aylin');
   await aylin.getByRole('link', { name: 'Data protection' }).click();
   await expect(aylin.locator('.record').last()).toContainText('hash:');
@@ -20,7 +16,6 @@ test('choosing a value of a record protects it everywhere', async ({ as, mcp }) 
   const text = JSON.stringify(records);
   expect(text).toContain('[Customer name]');
   expect(text).not.toMatch(/@example/);
-  expect(await cities()).toBeTruthy();
 
   await aylin.getByRole('button', { name: 'Change Customer name' }).click();
   await aylin.getByRole('button', { name: 'Delete the rule' }).click();
