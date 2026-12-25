@@ -536,7 +536,7 @@ export const deleteTopic = write({
   input: z.object({ topic: topicName }),
   example: { topic: 'orders.dev.scratch', dry_run: true } as { topic: string },
   needs: input => [on('topics.delete', 'topic', input.topic)],
-  plan: async ({ kafka }, input) => {
+  plan: async ({ kafka, can }, input) => {
     const target = await topic(kafka, input.topic);
     precondition(!target.isInternal && !input.topic.startsWith('__'), `${input.topic} is internal to Kafka.`);
     const [offsets, using, producing] = await Promise.all([
@@ -549,6 +549,9 @@ export const deleteTopic = write({
       recentProducers(kafka, target),
     ]);
     const records = [...offsets.values()].reduce((n, o) => n + o.latest - o.earliest, 0n);
+    const named = using.groups.filter(g => can('groups.read', 'group', g));
+    const hidden = using.groups.length - named.length;
+    const readers = [...named, ...(hidden ? [`${count(hidden, 'group')} that you may not see`] : [])];
     return {
       plan: {
         title: `Delete topic ${input.topic}`,
@@ -558,7 +561,7 @@ export const deleteTopic = write({
           'The topic settings and every consumer position in it.',
         ],
         warnings: [
-          ...(using.groups.length ? [`Read by ${using.groups.join(', ')}.`] : []),
+          ...(readers.length ? [`Read by ${readers.join(', ')}.`] : []),
           ...(using.complete ? [] : ['Not every consumer group could be checked.']),
           ...(producing ? [`Written to by ${count(producing, 'producer')} in the last 10 minutes.`] : []),
         ],

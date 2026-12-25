@@ -1,8 +1,12 @@
+import { channel } from 'node:diagnostics_channel';
 import { readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { Agent, request as httpsRequest } from 'node:https';
 import type { UpstreamConfig } from '../config.ts';
 import { GatewayError } from '../core/errors.ts';
+
+/** Announces every request, for tracing and for the coverage check of the tests. */
+export const restCalls = channel('kafka-mcp:rest-call');
 
 const TIMEOUT = 15_000;
 const MAX_BODY = 10 * 1_048_576;
@@ -91,11 +95,17 @@ export class RestClient {
       accept?: number[];
     } = {},
   ): Promise<RestResponse<T>> {
+    // URLs resolve dot segments even when they are encoded, so a name like this would leave its directory.
+    if (path.some(segment => segment === '.' || segment === '..' || segment === '')) {
+      throw new GatewayError('invalid_arguments', `${this.#name} has no such name.`);
+    }
     const url = new URL(this.#origin);
     url.pathname = `${this.#origin.pathname.replace(/\/$/, '')}/${path.map(encodeURIComponent).join('/')}`;
     for (const [name, value] of Object.entries(options.query ?? {})) {
       for (const item of [value].flat()) if (item !== undefined) url.searchParams.append(name, String(item));
     }
+    if (restCalls.hasSubscribers)
+      restCalls.publish({ service: this.#name, method, path: `/${path.join('/')}` });
     const { status, text } = await this.#exchange(method, url, options.body);
     let body: unknown = null;
     try {
