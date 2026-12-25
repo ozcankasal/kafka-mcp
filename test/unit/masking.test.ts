@@ -124,12 +124,26 @@ describe('hostile records', () => {
     ['an endless domain', `a@${'b.'.repeat(500_000)}`],
     ['many digits', '1 '.repeat(500_000)],
     ['many plus signs', '+'.repeat(1_000_000)],
+    ['one address with an endless name', `${'a'.repeat(999_000)}@example.com`],
     ['something like many bank accounts', 'TR12'.repeat(250_000)],
     ['thousands of addresses', many(30_000, i => `user${i}@example.com`)],
   ])('do not keep the gateway busy: %s', (_name, text) => {
     const started = performance.now();
     mask({ text });
-    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it.each([
+    ["'a@example.com'+'b@example.com'", 2],
+    ['a@example.com_b@example.com', 2],
+    ['a@b@example.com', 1],
+    ['@example.com @ a@ a@b', 0],
+    ['𝒶𝒷@example.com', 1],
+    [`${'x'.repeat(100)}@example.com`, 1],
+  ])('hide every address: %s', (text, count) => {
+    const { data } = mask({ text }).value as { data: { text: string } };
+    expect(data.text.match(/hash:|\[/g)?.length ?? 0).toBe(count);
+    if (count > 0) expect(data.text).not.toMatch(/example|𝒶|x{5}/);
   });
 
   it('are withheld when they cannot be checked', () => {

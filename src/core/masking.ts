@@ -72,13 +72,41 @@ export function decode(bytes: Buffer | null): Decoded {
 }
 
 // Records come from strangers, so every repetition here has an upper bound. Without one, a long
-// run of letters keeps the whole gateway busy. The bounds of email are those of the standard.
-const PATTERNS: Record<Detector, RegExp> = {
-  email: /[\p{L}\p{N}._%+'-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,10}/gu,
+// run of letters keeps the whole gateway busy.
+const PATTERNS: Record<Exclude<Detector, 'email'>, RegExp> = {
   card: /(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])/g,
   iban: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/gi,
   phone: /(?<![\w.])(?:\+|00)\d(?:[ ().-]{0,2}\d){7,14}(?!\w)/g,
 };
+
+const BEFORE_AT = /[\p{L}\p{N}._%+'-]/u;
+const AFTER_AT = /[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,10}/uy;
+
+/**
+ * Replaces email addresses, looking to both sides of every @. A pattern for the whole address
+ * would try every letter of a long text as its beginning.
+ */
+function replaceEmails(text: string, replacement: (address: string) => string): string {
+  let result = '';
+  let done = 0;
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', Math.max(at + 1, done))) {
+    AFTER_AT.lastIndex = at + 1;
+    const domain = AFTER_AT.exec(text);
+    if (!domain) continue;
+    let start = at;
+    while (start > done) {
+      const isPair = start - done > 1 && (text.charCodeAt(start - 1) & 0xfc00) === 0xdc00;
+      const previous = isPair ? start - 2 : start - 1;
+      if (!BEFORE_AT.test(text.slice(previous, start))) break;
+      start = previous;
+    }
+    if (start === at) continue;
+    const end = at + 1 + domain[0].length;
+    result += text.slice(done, start) + replacement(text.slice(start, end));
+    done = end;
+  }
+  return result + text.slice(done);
+}
 
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -105,6 +133,13 @@ const CONFIRM: Partial<Record<Detector, (match: string) => boolean>> = {
   card: match => luhn(match.replace(/\D/g, '')),
   iban: validIban,
 };
+
+function replaceFound(detector: Detector, text: string, replacement: (match: string) => string): string {
+  if (detector === 'email') return replaceEmails(text, replacement);
+  return text.replace(PATTERNS[detector], match =>
+    CONFIRM[detector]?.(match) === false ? match : replacement(match),
+  );
+}
 
 function pathMatcher(field: string): RegExp {
   const source = field
@@ -252,8 +287,7 @@ export class Masker {
     if (this.#detectors.length === 0 || value.length < 5) return value;
     let result = value;
     for (const { rule, detector } of this.#detectors) {
-      result = result.replace(PATTERNS[detector], match => {
-        if (CONFIRM[detector]?.(match) === false) return match;
+      result = replaceFound(detector, result, match => {
         seen.add(rule, match);
         return this.#replace(rule, match, detector);
       });
@@ -283,9 +317,12 @@ export class Masker {
     }
     for (const candidate of candidates) {
       for (const { rule, detector } of this.#detectors) {
-        for (const [match] of candidate.matchAll(PATTERNS[detector])) {
-          if (CONFIRM[detector]?.(match) !== false) return rule;
-        }
+        let found = false;
+        replaceFound(detector, candidate, match => {
+          found = true;
+          return match;
+        });
+        if (found) return rule;
       }
     }
     return undefined;
