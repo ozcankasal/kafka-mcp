@@ -1,10 +1,10 @@
-import { expect, test } from './fixtures.ts';
+import { expect, test, unique } from './fixtures.ts';
 
 test('emergency access skips the approval, shows it all the time, and ends in a review', async ({
   as,
   mcp,
 }) => {
-  const group = `test-e2e-${Date.now().toString(36)}`;
+  const group = unique('test-e2e');
   const oncall = await mcp('deniz');
   const reset = { group, topic: 'orders.shipped', to: 'latest', reason: 'The backlog blocks the warehouse.' };
   expect(await oncall('kafka_alter_group_offsets', reset)).toMatchObject({ status: 'approval_required' });

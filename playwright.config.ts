@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: 'test/e2e',
   outputDir: 'test-results',
-  globalTeardown: './test/support/sweep.ts',
+  globalSetup: './test/support/sweep.ts',
   // The tests of one file can build on each other.
   fullyParallel: false,
   workers: 4,

@@ -131,9 +131,7 @@ export function testGateway(overrides: Record<string, unknown> = {}): TestGatewa
   };
 }
 
-/** Names that no other test uses, so that test files can run at the same time. */
-export const unique = (prefix: string): string =>
-  `${prefix}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+export { unique } from './names.ts';
 
 export async function eventually<T>(
   check: () => Promise<T | false | undefined>,
