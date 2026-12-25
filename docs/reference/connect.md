@@ -467,6 +467,7 @@ Connectors, their plugins, offsets and logs. [All operations](README.md)
   "status": "dry_run",
   "summary": "Create connector orders-to-file. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Create connector orders-to-file",
     "changes": [
@@ -481,7 +482,8 @@ Connectors, their plugins, offsets and logs. [All operations](README.md)
     "warnings": [],
     "rollback": {
       "tool": "kafka_delete_connector",
-      "arguments": { "connector": "orders-to-file" }
+      "arguments": { "connector": "orders-to-file" },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -570,6 +572,7 @@ Connectors, their plugins, offsets and logs. [All operations](README.md)
   "status": "dry_run",
   "summary": "Change offsets of connector shipped-archive. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Change offsets of connector shipped-archive",
     "changes": [
@@ -655,6 +658,7 @@ Connectors, their plugins, offsets and logs. [All operations](README.md)
   "status": "dry_run",
   "summary": "Delete connector shipped-to-file. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete connector shipped-to-file",
     "changes": [

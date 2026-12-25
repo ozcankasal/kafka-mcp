@@ -13,7 +13,7 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
 
 ## kafka_list_acls
 
-**List ACLs.** List Kafka ACLs, filtered by principal, resource or operation. These are the rules of the brokers, not of this gateway.
+**List ACLs.** Find the Kafka ACLs that apply to a principal, a resource or an operation, for example who can write to a topic. Prefix, wildcard and "all" rules count. A deny rule beats every allow rule. These are the rules of the brokers, not of this gateway.
 
 > What may billing-service do in Kafka?
 
@@ -26,13 +26,14 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
 | `resource_type` | `topic` or `group` or `cluster` or `transactional_id` or `delegation_token` or `user` |  |
 | `resource_name` | string |  |
 | `operation` | `all` or `read` or `write` or `create` or `delete` or `alter` or `describe` or `cluster_action` or `describe_configs` or `alter_configs` or `idempotent_write` or `create_tokens` or `describe_tokens` or `two_phase_commit` |  |
+| `exact` | boolean | Only rules that name exactly this, without wildcards and prefixes. Default `false`. |
 | `limit` | number 1 to 200 | Entries per page. Default `50`. |
 | `cursor` | string | next_cursor of the previous page. |
 
 **Example**
 
 ```json
-{ "principal": "User:billing-service" }
+{ "resource_type": "topic", "resource_name": "orders.created", "operation": "write" }
 ```
 
 <details>
@@ -42,26 +43,26 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
 {
   "acls": [
     {
-      "resource_type": "group",
-      "resource_name": "billing-service",
+      "resource_type": "topic",
+      "resource_name": "*",
       "pattern": "literal",
-      "principal": "User:billing-service",
+      "principal": "User:gateway-operator",
       "host": "*",
-      "operation": "describe",
+      "operation": "write",
       "permission": "allow"
     },
     {
-      "resource_type": "group",
-      "resource_name": "billing-service",
-      "pattern": "literal",
-      "principal": "User:billing-service",
+      "resource_type": "topic",
+      "resource_name": "orders.",
+      "pattern": "prefixed",
+      "principal": "User:orders-service",
       "host": "*",
-      "operation": "read",
+      "operation": "write",
       "permission": "allow"
-    },
-    "… and 5 more"
+    }
   ],
-  "total": 7
+  "total": 2,
+  "note": "Super users of the brokers may do everything and do not appear here."
 }
 ```
 
@@ -118,6 +119,7 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
   "status": "dry_run",
   "summary": "Create 2 ACLs for User:reporting. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Create 2 ACLs for User:reporting",
     "changes": [
@@ -156,7 +158,8 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
             "permission": "allow"
           }
         ]
-      }
+      },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -209,6 +212,7 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
   "status": "dry_run",
   "summary": "Delete 1 ACL of User:reporting-old. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete 1 ACL of User:reporting-old",
     "changes": [
@@ -233,7 +237,8 @@ ACLs, SCRAM users and delegation tokens. [All operations](README.md)
             "permission": "allow"
           }
         ]
-      }
+      },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -266,14 +271,9 @@ No arguments.
 {
   "scram_users": [
     {
-      "user": "svc.my3aa2onakui0",
+      "user": "svc.my3bw9xzitz6a",
       "credentials": [{ "mechanism": "SCRAM-SHA-512", "iterations": 8192 }]
-    },
-    {
-      "user": "svc.my3agw55pmg5j",
-      "credentials": [{ "mechanism": "SCRAM-SHA-512", "iterations": 8192 }]
-    },
-    "… and 1 more"
+    }
   ],
   "delegation_tokens": [
     {
@@ -292,7 +292,7 @@ No arguments.
       "renewable_until": "2027-01-01T16:48:42.045Z",
       "renewers": ["User:gateway-admin"]
     },
-    "… and 1 more"
+    "… and 5 more"
   ]
 }
 ```
@@ -329,6 +329,7 @@ No arguments.
   "status": "dry_run",
   "summary": "Create the SCRAM-SHA-512 password of reporting. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Create the SCRAM-SHA-512 password of reporting",
     "changes": [
@@ -378,6 +379,7 @@ No arguments.
   "status": "dry_run",
   "summary": "Create a delegation token for User:nightly-export. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Create a delegation token for User:nightly-export",
     "changes": [

@@ -2,7 +2,7 @@
 
 # Usage reference
 
-All 60 operations of the gateway. Each has an example that is sent to a real cluster in every test run, and the answer it gave.
+All 61 operations of the gateway, each with an example. The tests send the examples to a real cluster, and the answers are shown here. Only `kafka_abort_hanging_transaction`, `kafka_unregister_node`, `kafka_alter_quorum_voters` have none, because their examples need a cluster that is damaged or about to change. They have tests of their own.
 
 An assistant finds the right operation by itself. You ask in your own words, as in the quotes below. The console offers the same operations as forms.
 
@@ -23,7 +23,7 @@ Arguments that an operation does not know are refused, so a typo is never ignore
 | `status` | Meaning |
 | :-- | :-- |
 | `dry_run` | The plan. Nothing was changed. |
-| `confirmation_required` | The person who uses the client has to agree. Clients with elicitation ask right away. |
+| `confirmation_required` | The person who uses the client has to agree. Clients with elicitation ask right away. Others get a link in `change_request`. |
 | `approval_required` | A second person has to agree, at the link in `change_request`. Send the same call again afterwards. |
 | `verified` | Done, read back, and it is as planned. |
 | `accepted_pending` | Kafka accepted it and is still working on it. |
@@ -53,7 +53,12 @@ Every error has a `request_id` for the audit log, `retryable`, and often `next`:
 
 ## Operations
 
-New agents and people start with the toolsets marked ●. More are switched on per person in the console. A toolset only decides what is offered. What is allowed is decided by [permissions](permissions.md).
+New agents and people start with the toolsets marked ●, because a long list of tools costs a model context. There are two ways to get more:
+
+- for one client, in its address: `/mcp?toolsets=all`, or some of them: `/mcp?toolsets=topics,groups,security`
+- for a person or an agent, in the console
+
+A toolset only decides what is listed. What is allowed is decided by [permissions](permissions.md).
 
 ### [Gateway](core.md) ●
 
@@ -129,7 +134,7 @@ Where partitions live and who leads them.
 | Operation | | You say |
 | :-- | :-- | :-- |
 | [`kafka_list_reassignments`](partitions.md#kafka_list_reassignments) | read | Is Kafka still moving partitions? |
-| [`kafka_reassign_partitions`](partitions.md#kafka_reassign_partitions) | change, approval | Move partition 0 of orders.created so that broker 2 leads it. |
+| [`kafka_reassign_partitions`](partitions.md#kafka_reassign_partitions) | change, approval if risky | Move partition 0 of orders.dev.scratch so that broker 3 leads it, at 50 MB per second. |
 | [`kafka_move_log_dirs`](partitions.md#kafka_move_log_dirs) | change | Put partition 0 of orders.created on the other disk of broker 1. |
 | [`kafka_elect_leaders`](partitions.md#kafka_elect_leaders) | change, approval if risky | The brokers are back. Let the preferred ones lead orders.dev.scratch again. |
 
@@ -142,6 +147,7 @@ Open transactions and producers, and how to end what hangs.
 | [`kafka_list_transactions`](transactions.md#kafka_list_transactions) | read | Are there open transactions? |
 | [`kafka_describe_transactions`](transactions.md#kafka_describe_transactions) | read | What is the transaction payments-exactly-once-0 doing? |
 | [`kafka_describe_producers`](transactions.md#kafka_describe_producers) | read | Who writes to payments.settled? |
+| [`kafka_find_hanging_transactions`](transactions.md#kafka_find_hanging_transactions) | read | Consumers of payments.settled do not move on. Does a transaction hang? |
 | [`kafka_abort_transaction`](transactions.md#kafka_abort_transaction) | change, approval | The producer payments-exactly-once-0 crashed. End its transaction. |
 | [`kafka_abort_hanging_transaction`](transactions.md#kafka_abort_hanging_transaction) | change, approval | Consumers are stuck behind a transaction that no coordinator knows. Unblock them. |
 

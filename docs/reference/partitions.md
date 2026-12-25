@@ -11,7 +11,7 @@ Where partitions live and who leads them. [All operations](README.md)
 
 ## kafka_list_reassignments
 
-**List reassignments.** List partitions that are being moved between brokers right now.
+**List reassignments.** List partitions that are being moved between brokers right now, and any replication throttle that is set.
 
 > Is Kafka still moving partitions?
 
@@ -30,32 +30,35 @@ No arguments.
 <summary>Answer</summary>
 
 ```json
-{ "reassignments": [] }
+{ "reassignments": [], "throttle": null }
 ```
 
 </details>
 
 ## kafka_reassign_partitions
 
-**Reassign partitions.** Move partitions of a topic to other brokers, or cancel a move that is running. Kafka copies the data in the background: check kafka_list_reassignments.
+**Reassign partitions.** Move partitions of a topic to brokers of your choice, or drain brokers: the gateway finds new places for everything they hold, also when they are lost for good. Cancels moves and removes the throttle too. Kafka copies in the background: follow it with kafka_list_reassignments.
 
-> Move partition 0 of orders.created so that broker 2 leads it.
+> Move partition 0 of orders.dev.scratch so that broker 3 leads it, at 50 MB per second.
 
-- **Permission for this example:** `topics.partitions.reassign` on `topic:orders.created`
-- **Decision:** Always needs the approval of a second person.
+- **Permission for this example:** `topics.partitions.reassign` on `topic:orders.dev.scratch`
+- **Decision:** Needs the approval of a second person when it is risky, otherwise what the role asks for.
 - **Kafka identity:** admin
 
 | Argument | Type | |
 | :-- | :-- | :-- |
-| `topic` **required** | string |  |
+| `topic` | string | May be left out with drain and remove_throttle. |
 | `replicas` | object, name to list of number | Broker ids per partition, preferred leader first. For example {"0": [2, 3, 1]}. |
-| `cancel` | list of number | Partitions whose running move is cancelled, instead of replicas. |
+| `drain` | list of number | Move everything off these brokers, or only the given topic. |
+| `cancel` | list of number | Partitions of the topic whose running move is cancelled. |
+| `remove_throttle` | boolean | Remove what throttle left behind, once nothing moves any more. |
+| `throttle` | number from 1000 | Copy at most this many bytes per second and broker. Together with replicas or drain. |
 | `allow_replication_change` | boolean | Default `false`. |
 
 **Example**
 
 ```json
-{ "topic": "orders.created", "replicas": { "0": [2, 3, 1] } }
+{ "topic": "orders.dev.scratch", "replicas": { "0": [3, 1, 2] }, "throttle": 50000000 }
 ```
 
 <details>
@@ -64,15 +67,20 @@ No arguments.
 ```json
 {
   "status": "dry_run",
-  "summary": "Move 1 partition of orders.created. Nothing was changed. Applying it needs approval from another person.",
+  "summary": "Move 1 partition of orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
-    "title": "Move 1 partition of orders.created",
-    "changes": [{ "what": "partition 0", "before": "2, 3, 1", "after": "2, 3, 1" }],
-    "warnings": ["Copying uses network and disk of the brokers until it is finished."],
+    "title": "Move 1 partition of orders.dev.scratch",
+    "changes": [{ "what": "partition 0", "before": "2, 3, 1", "after": "3, 1, 2" }],
+    "warnings": [
+      "Copying uses network and disk of the brokers until it is finished.",
+      "The throttle also slows down replicas that catch up. It goes away by itself when the move finishes at once. Otherwise remove it with remove_throttle."
+    ],
     "rollback": {
       "tool": "kafka_reassign_partitions",
-      "arguments": { "topic": "orders.created", "replicas": { "0": [2, 3, 1] } }
+      "arguments": { "topic": "orders.dev.scratch", "replicas": { "0": [2, 3, 1] } },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -135,7 +143,7 @@ No arguments.
 
 ## kafka_elect_leaders
 
-**Elect leaders.** Give leadership back to the preferred replicas after a broker returned. unclean brings back a partition that has no leader, and can lose records.
+**Elect leaders.** Give leadership back to the preferred replicas after a broker returned, in one topic or in all. unclean brings back a partition that has no leader, and can lose records.
 
 > The brokers are back. Let the preferred ones lead orders.dev.scratch again.
 
@@ -145,7 +153,7 @@ No arguments.
 
 | Argument | Type | |
 | :-- | :-- | :-- |
-| `topic` **required** | string |  |
+| `topic` | string | Every topic where it helps when left out. Needed for unclean. |
 | `partitions` | list of number |  |
 | `type` | `preferred` or `unclean` | Default `preferred`. |
 
@@ -165,7 +173,8 @@ No arguments.
   "requires": "none",
   "plan": {
     "title": "Elect preferred leaders for 1 partition of orders.dev.scratch",
-    "changes": [{ "what": "partition 0 leader", "before": "3", "after": "1" }],
+    "changes": [{ "what": "partition 0 leader", "before": "1", "after": "2" }],
+    "warnings": [],
     "validated_by": "gateway"
   }
 }

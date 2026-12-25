@@ -8,8 +8,8 @@ This is not a promise but a test: the live tests record each protocol call, and 
 
 | Kafka protocol | APIs |
 | :-- | --: |
-| Offered | 52 |
-| Offered in part, on purpose | 9 |
+| Offered | 50 |
+| Offered in part, on purpose | 11 |
 | Used under the hood | 2 |
 | Left out, with a reason | 16 |
 
@@ -48,17 +48,17 @@ This is not a promise but a test: the live tests record each protocol call, and 
 | 32 | DescribeConfigs | yes | [`kafka_describe_configs`](configs.md#kafka_describe_configs) | Topics, brokers, broker loggers, groups and client metrics. |
 | 33 | AlterConfigs | no |  | Silently resets every setting that is left out. IncrementalAlterConfigs replaces it. |
 | 34 | AlterReplicaLogDirs | yes | [`kafka_move_log_dirs`](partitions.md#kafka_move_log_dirs) |  |
-| 35 | DescribeLogDirs | yes | [`kafka_describe_log_dirs`](cluster.md#kafka_describe_log_dirs), [`kafka_check_health`](cluster.md#kafka_check_health) |  |
+| 35 | DescribeLogDirs | yes | [`kafka_describe_log_dirs`](cluster.md#kafka_describe_log_dirs), [`kafka_check_health`](cluster.md#kafka_check_health) | Sizes, free space, lag and replicas that move in. |
 | 36 | SaslAuthenticate | under the hood |  | Signing in with SASL. |
 | 37 | CreatePartitions | yes | [`kafka_add_partitions`](topics.md#kafka_add_partitions) |  |
 | 38 | CreateDelegationToken | in part | [`kafka_manage_delegation_token`](security.md#kafka_manage_delegation_token) | The token itself appears once, in the console, never in a tool result. |
-| 39 | RenewDelegationToken | yes | [`kafka_manage_delegation_token`](security.md#kafka_manage_delegation_token) |  |
-| 40 | ExpireDelegationToken | yes | [`kafka_manage_delegation_token`](security.md#kafka_manage_delegation_token) |  |
+| 39 | RenewDelegationToken | in part | [`kafka_manage_delegation_token`](security.md#kafka_manage_delegation_token) | Kafka allows it to the owner and the renewers of a token, so only for tokens made here. |
+| 40 | ExpireDelegationToken | in part | [`kafka_manage_delegation_token`](security.md#kafka_manage_delegation_token) | Kafka allows it to the owner and the renewers of a token, so only for tokens made here. |
 | 41 | DescribeDelegationToken | yes | [`kafka_list_credentials`](security.md#kafka_list_credentials) | Without the secret part. |
 | 42 | DeleteGroups | yes | [`kafka_delete_group`](groups.md#kafka_delete_group) |  |
-| 43 | ElectLeaders | yes | [`kafka_elect_leaders`](partitions.md#kafka_elect_leaders) | Preferred and unclean. |
+| 43 | ElectLeaders | yes | [`kafka_elect_leaders`](partitions.md#kafka_elect_leaders) | Preferred, also for all topics at once, and unclean. |
 | 44 | IncrementalAlterConfigs | yes | [`kafka_alter_topic_configs`](topics.md#kafka_alter_topic_configs), [`kafka_alter_cluster_configs`](configs.md#kafka_alter_cluster_configs) |  |
-| 45 | AlterPartitionReassignments | yes | [`kafka_reassign_partitions`](partitions.md#kafka_reassign_partitions) | Start and cancel. |
+| 45 | AlterPartitionReassignments | yes | [`kafka_reassign_partitions`](partitions.md#kafka_reassign_partitions) | By hand, by draining brokers, with a throttle, and cancelling. |
 | 46 | ListPartitionReassignments | yes | [`kafka_list_reassignments`](partitions.md#kafka_list_reassignments) |  |
 | 47 | OffsetDelete | yes | [`kafka_delete_group_offsets`](groups.md#kafka_delete_group_offsets) |  |
 | 48 | DescribeClientQuotas | yes | [`kafka_describe_quotas`](quotas.md#kafka_describe_quotas) |  |
@@ -68,16 +68,16 @@ This is not a promise but a test: the live tests record each protocol call, and 
 | 55 | DescribeQuorum | yes | [`kafka_describe_cluster`](cluster.md#kafka_describe_cluster), [`kafka_check_health`](cluster.md#kafka_check_health) |  |
 | 57 | UpdateFeatures | yes | [`kafka_update_features`](nodes.md#kafka_update_features) |  |
 | 60 | DescribeCluster | yes | [`kafka_describe_cluster`](cluster.md#kafka_describe_cluster), [`kafka_check_health`](cluster.md#kafka_check_health) | Also finds registered brokers that are down. |
-| 61 | DescribeProducers | yes | [`kafka_describe_producers`](transactions.md#kafka_describe_producers) |  |
+| 61 | DescribeProducers | yes | [`kafka_describe_producers`](transactions.md#kafka_describe_producers), [`kafka_find_hanging_transactions`](transactions.md#kafka_find_hanging_transactions) |  |
 | 64 | UnregisterBroker | yes | [`kafka_unregister_node`](nodes.md#kafka_unregister_node) |  |
 | 65 | DescribeTransactions | yes | [`kafka_describe_transactions`](transactions.md#kafka_describe_transactions) |  |
-| 66 | ListTransactions | yes | [`kafka_list_transactions`](transactions.md#kafka_list_transactions) |  |
+| 66 | ListTransactions | yes | [`kafka_list_transactions`](transactions.md#kafka_list_transactions), [`kafka_find_hanging_transactions`](transactions.md#kafka_find_hanging_transactions) |  |
 | 68 | ConsumerGroupHeartbeat | no |  | Part of being a long-lived group member. An agent that joins a group would trigger rebalances. |
-| 69 | ConsumerGroupDescribe | yes | [`kafka_describe_groups`](groups.md#kafka_describe_groups) | Groups on the consumer protocol of KIP-848. |
+| 69 | ConsumerGroupDescribe | yes | [`kafka_describe_groups`](groups.md#kafka_describe_groups) | Groups on the consumer protocol of KIP-848, with the assignment they are moving to. |
 | 71 | GetTelemetrySubscriptions | no |  | Client libraries report their own metrics with it. |
 | 72 | PushTelemetry | no |  | Client libraries report their own metrics with it. |
 | 74 | ListConfigResources | yes | [`kafka_describe_configs`](configs.md#kafka_describe_configs) | Finds client metrics and group settings. |
-| 75 | DescribeTopicPartitions | yes | [`kafka_describe_topics`](topics.md#kafka_describe_topics) | Adds eligible leader replicas. |
+| 75 | DescribeTopicPartitions | yes | [`kafka_describe_topics`](topics.md#kafka_describe_topics) | Adds eligible leader replicas, and the last known ones. |
 | 76 | ShareGroupHeartbeat | in part | [`kafka_consume_shared`](records.md#kafka_consume_shared) | One short session per call. |
 | 77 | ShareGroupDescribe | yes | [`kafka_describe_groups`](groups.md#kafka_describe_groups) |  |
 | 78 | ShareFetch | in part | [`kafka_consume_shared`](records.md#kafka_consume_shared) | One short session per call. |
@@ -144,16 +144,22 @@ This is not a promise but a test: the live tests record each protocol call, and 
 | `POST /subjects/{subject}/versions` | yes | [`kafka_register_schema`](schemas.md#kafka_register_schema) |  |
 | `DELETE /subjects/{subject}` | yes | [`kafka_delete_schema`](schemas.md#kafka_delete_schema) | Soft first, permanent on request. |
 | `DELETE /subjects/{subject}/versions/{version}` | yes | [`kafka_delete_schema`](schemas.md#kafka_delete_schema) |  |
-| `GET /schemas/ids/{id}` | no |  | Does not say which subject a schema belongs to, so rights cannot be checked. |
+| `GET /schemas` | no |  | Covered by GET /subjects, one subject at a time. |
+| `GET /schemas/types` | no |  | The three types that kafka_register_schema offers. |
+| `GET /schemas/ids/{id}` | no |  | Covered by GET /schemas/ids/{id}/versions, which also says whose rights apply. |
 | `GET /schemas/ids/{id}/versions` | yes | [`kafka_get_schema`](schemas.md#kafka_get_schema) | By the id that is found in a record. |
 | `POST /compatibility/subjects/{subject}/versions` | yes | [`kafka_check_schema`](schemas.md#kafka_check_schema) | With the reasons for every conflict. |
+| `POST /compatibility/subjects/{subject}/versions/{version}` | no |  | Checks against one version only. Registering checks what the rules ask for. |
 | `GET /config` | yes | [`kafka_list_subjects`](schemas.md#kafka_list_subjects) |  |
 | `GET /config/{subject}` | yes | [`kafka_get_schema`](schemas.md#kafka_get_schema) |  |
 | `PUT /config` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) |  |
 | `PUT /config/{subject}` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) |  |
+| `DELETE /config/{subject}` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) | With INHERIT. |
 | `GET /mode` | yes | [`kafka_list_subjects`](schemas.md#kafka_list_subjects) |  |
 | `GET /mode/{subject}` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) |  |
 | `PUT /mode` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) |  |
 | `PUT /mode/{subject}` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) |  |
+| `DELETE /mode/{subject}` | yes | [`kafka_set_schema_compatibility`](schemas.md#kafka_set_schema_compatibility) | With INHERIT. |
+| `GET /contexts` | no |  | Specific to Schema Linking of Confluent. |
 | `GET /exporters` | no |  | Specific to Schema Linking of Confluent. |
 | `GET /dek-registry/v1/keks` | no |  | Encryption keys have no place in an assistant. |

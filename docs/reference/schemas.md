@@ -76,13 +76,14 @@ Schemas, versions and compatibility. [All operations](README.md)
 {
   "subject": "orders.created-value",
   "version": 1,
-  "id": 37,
+  "id": 65,
   "type": "AVRO",
   "schema": "{\"type\":\"record\",\"name\":\"Order\",\"fields\":[{\"name\":\"id\",\"type\":\"string\",\"default\":\"\"},{\"name\":\"status\",\"type\":\"string\",\"default\":\"\"}]}",
   "references": [],
   "referenced_by": [],
   "versions": [1],
-  "compatibility": "BACKWARD"
+  "compatibility": "BACKWARD",
+  "compatibility_from": "registry"
 }
 ```
 
@@ -186,7 +187,7 @@ Schemas, versions and compatibility. [All operations](README.md)
 
 ## kafka_set_schema_compatibility
 
-**Change schema rules.** Change the compatibility level or the mode of one subject, or of the whole registry when no subject is given.
+**Change schema rules.** Change the compatibility level or the mode of one subject, or of the whole registry when no subject is given. INHERIT makes a subject follow the registry again.
 
 > From now on, every version of the order schema has to work with all others.
 
@@ -197,8 +198,8 @@ Schemas, versions and compatibility. [All operations](README.md)
 | Argument | Type | |
 | :-- | :-- | :-- |
 | `subject` | string |  |
-| `level` | `NONE` or `BACKWARD` or `BACKWARD_TRANSITIVE` or `FORWARD` or `FORWARD_TRANSITIVE` or `FULL` or `FULL_TRANSITIVE` |  |
-| `mode` | `READWRITE` or `READONLY` or `IMPORT` |  |
+| `level` | `NONE` or `BACKWARD` or `BACKWARD_TRANSITIVE` or `FORWARD` or `FORWARD_TRANSITIVE` or `FULL` or `FULL_TRANSITIVE` or `INHERIT` |  |
+| `mode` | `READWRITE` or `READONLY` or `IMPORT` or `INHERIT` |  |
 
 **Example**
 
@@ -216,8 +217,18 @@ Schemas, versions and compatibility. [All operations](README.md)
   "requires": "none",
   "plan": {
     "title": "Change schema rules of orders.created-value",
-    "changes": [{ "what": "compatibility", "before": "BACKWARD", "after": "FULL_TRANSITIVE" }],
+    "changes": [
+      {
+        "what": "compatibility",
+        "before": "BACKWARD (from the registry)",
+        "after": "FULL_TRANSITIVE"
+      }
+    ],
     "warnings": [],
+    "rollback": {
+      "tool": "kafka_set_schema_compatibility",
+      "arguments": { "subject": "orders.created-value", "level": "INHERIT" }
+    },
     "validated_by": "gateway"
   }
 }
@@ -255,6 +266,7 @@ Schemas, versions and compatibility. [All operations](README.md)
   "status": "dry_run",
   "summary": "Delete 1 version of orders.legacy-value. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete 1 version of orders.legacy-value",
     "changes": [{ "what": "version 1", "before": "registered", "after": null }],

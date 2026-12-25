@@ -41,21 +41,21 @@ Brokers, controllers, disks, and what is wrong right now. [All operations](READM
     "… and 1 more"
   ],
   "quorum": {
-    "leader": 1,
-    "epoch": 5,
-    "high_watermark": 15844,
+    "leader": 2,
+    "epoch": 8,
+    "high_watermark": 21957,
     "voters": [
       {
         "id": 1,
         "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
         "lag": 0,
-        "last_caught_up_ms_ago": 0
+        "last_caught_up_ms_ago": 44
       },
       {
         "id": 2,
         "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
         "lag": 0,
-        "last_caught_up_ms_ago": 45
+        "last_caught_up_ms_ago": 0
       },
       "… and 1 more"
     ],
@@ -73,7 +73,7 @@ Brokers, controllers, disks, and what is wrong right now. [All operations](READM
 
 ## kafka_check_health
 
-**Check health.** Find what is wrong right now: brokers down, partitions without a leader or below min.insync.replicas, under-replicated partitions, running reassignments, a lagging quorum. Start here in an incident.
+**Check health.** Find what is wrong right now: brokers down, partitions without a leader, below or at min.insync.replicas, under-replicated partitions, failed or nearly full disks, running reassignments, a lagging quorum. Start here in an incident.
 
 > Something is wrong with Kafka. What is it?
 
@@ -96,26 +96,52 @@ No arguments.
   "status": "healthy",
   "problems": [],
   "brokers": { "up": [1, 2, 3], "down": [] },
-  "partitions": 79,
+  "partitions": 82,
   "leaderless": { "count": 0, "partitions": [] },
   "below_min_isr": { "count": 0, "partitions": [] },
+  "at_min_isr": { "count": 0, "partitions": [] },
   "under_replicated": { "count": 0, "partitions": [] },
-  "not_on_preferred_leader": 1,
+  "not_on_preferred_leader": {
+    "count": 53,
+    "in_topics_you_may_not_see": 24,
+    "partitions": [
+      {
+        "topic": "streams-word-count-KSTREAM-AGGREGATE-STATE-STORE-0000000003-changelog",
+        "partition": 0,
+        "leader": 2,
+        "in_sync": [1, 2, 3],
+        "replicas": [1, 2, 3]
+      },
+      {
+        "topic": "streams-word-count-KSTREAM-AGGREGATE-STATE-STORE-0000000003-changelog",
+        "partition": 2,
+        "leader": 2,
+        "in_sync": [1, 2, 3],
+        "replicas": [3, 1, 2]
+      },
+      "… and 27 more"
+    ]
+  },
+  "disks": [
+    { "broker": 1, "path": "/var/lib/kafka/data", "online": true, "free_percent": 82 },
+    { "broker": 2, "path": "/var/lib/kafka/data", "online": true, "free_percent": 82 },
+    "… and 1 more"
+  ],
   "reassignments_running": 0,
   "quorum": {
-    "leader": 1,
+    "leader": 2,
     "voters": [
       {
         "id": 1,
         "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
         "lag": 0,
-        "last_caught_up_ms_ago": 0
+        "last_caught_up_ms_ago": 48
       },
       {
         "id": 2,
         "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
         "lag": 0,
-        "last_caught_up_ms_ago": 47
+        "last_caught_up_ms_ago": 0
       },
       "… and 1 more"
     ]
@@ -127,7 +153,7 @@ No arguments.
 
 ## kafka_describe_log_dirs
 
-**Describe log directories.** Show disk use per broker and log directory, and the largest topics on each.
+**Describe log directories.** Show disk use per broker and log directory, and the largest topics on each. With a topic, every replica of it: size, how far it is behind and whether it is moving in.
 
 > Which topics fill the disk of broker 1?
 
@@ -138,6 +164,7 @@ No arguments.
 | :-- | :-- | :-- |
 | `brokers` | list of number | Broker ids. All when left out. |
 | `top` | number 1 to 100 | How many topics to list per broker. Default `10`. |
+| `topic` | string | Show the replicas of this topic instead of the largest topics. |
 
 **Example**
 
@@ -158,8 +185,8 @@ No arguments.
           "path": "/var/lib/kafka/data",
           "online": true,
           "disk_bytes": 41954803712,
-          "free_bytes": 35406745600,
-          "partitions": 79,
+          "free_bytes": 34673213440,
+          "partitions": 82,
           "moving_in": 0,
           "largest_topics": [
             { "topic": "orders.created", "bytes": 24525 },

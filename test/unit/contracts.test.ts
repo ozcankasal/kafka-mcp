@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -17,6 +17,7 @@ import {
 import { operations } from '../../src/ops/registry.ts';
 import { ASKS } from '../../tools/asks.ts';
 import { referencePages } from '../../tools/reference.ts';
+import { NOT_IN_A_HEALTHY_CLUSTER } from '../support/scene.ts';
 
 const all = [...operations.values()];
 const root = resolve(import.meta.dirname, '../..');
@@ -73,7 +74,7 @@ describe('permissions', () => {
       .map(f => readFileSync(join(root, 'src/ops', f), 'utf8'))
       .join();
     const unused = ACTION_NAMES.filter(a => !a.startsWith('gateway.') && !source.includes(`'${a}'`));
-    expect(unused).toEqual(['records.read_unmasked']);
+    expect(unused).toEqual([]);
   });
   it('have a description each', () => {
     for (const text of Object.values(ACTIONS)) expect(text.length).toBeGreaterThan(5);
@@ -117,7 +118,48 @@ describe('the reference', () => {
     expect(Object.keys(ASKS).sort()).toEqual([...operations.keys()].sort());
     const answers = JSON.parse(readFileSync(join(root, 'tools/answers.json'), 'utf8'));
     const without = [...operations.keys()].filter(name => !answers[name]);
-    expect(without.sort()).toEqual(['kafka_alter_quorum_voters', 'kafka_unregister_node']);
+    expect(without.sort()).toEqual(Object.keys(NOT_IN_A_HEALTHY_CLUSTER).sort());
+  });
+});
+
+describe('the documentation', () => {
+  const pages = [
+    ...readdirSync(root).filter(f => f.endsWith('.md')),
+    ...readdirSync(join(root, 'docs'), { recursive: true, encoding: 'utf8' })
+      .filter(f => f.endsWith('.md'))
+      .map(f => join('docs', f)),
+  ];
+  const textOf = (page: string) => readFileSync(join(root, page), 'utf8').replace(/```.*?```/gs, '');
+  const anchors = (page: string) =>
+    [...textOf(page).matchAll(/^#+ (.*)$/gm)].map(([, title]) =>
+      title!
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}_\s-]/gu, '')
+        .trim()
+        .replace(/\s/g, '-'),
+    );
+
+  it('has no link that leads nowhere', () => {
+    const broken = pages.flatMap(page =>
+      [...textOf(page).matchAll(/(?:\]\(|src="|srcset=")([^)"\s]+)/g)]
+        .map(m => m[1]!)
+        .filter(link => !/^https?:/.test(link))
+        .filter(link => {
+          const [path, anchor] = link.split('#') as [string, string | undefined];
+          const target = path ? join(page, '..', path) : page;
+          if (!existsSync(join(root, target))) return true;
+          return anchor !== undefined && target.endsWith('.md') && !anchors(target).includes(anchor);
+        })
+        .map(link => `${page} → ${link}`),
+    );
+    expect(broken).toEqual([]);
+  });
+  it('gives the right number of operations', () => {
+    const readme = readFileSync(join(root, 'README.md'), 'utf8');
+    const standard = all.filter(op => op.toolset === 'core' || DEFAULT_TOOLSETS.includes(op.toolset));
+    expect(readme).toContain(`${operations.size} Kafka operations`);
+    expect(readme).toContain(`the ${standard.length} most useful tools`);
   });
 });
 

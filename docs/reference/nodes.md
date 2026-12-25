@@ -38,6 +38,7 @@ Feature levels, controller voters, and nodes that are gone. [All operations](REA
   "status": "dry_run",
   "summary": "Set feature transaction.version to level 1. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Set feature transaction.version to level 1",
     "changes": [{ "what": "transaction.version", "before": "2", "after": "1" }],

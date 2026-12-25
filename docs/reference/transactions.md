@@ -7,12 +7,13 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
 - [`kafka_list_transactions`](#kafka_list_transactions): list transactions
 - [`kafka_describe_transactions`](#kafka_describe_transactions): describe transactions
 - [`kafka_describe_producers`](#kafka_describe_producers): describe producers
+- [`kafka_find_hanging_transactions`](#kafka_find_hanging_transactions): find hanging transactions
 - [`kafka_abort_transaction`](#kafka_abort_transaction): abort transaction
 - [`kafka_abort_hanging_transaction`](#kafka_abort_hanging_transaction): abort hanging transaction
 
 ## kafka_list_transactions
 
-**List transactions.** List transactional ids and their state. Use min_age_seconds to find transactions that hang.
+**List transactions.** List transactional ids and their state. Transactions that run too long: states ["Ongoing"] with min_age_seconds. Transactions that block readers although their coordinator forgot them: kafka_find_hanging_transactions.
 
 > Are there open transactions?
 
@@ -23,7 +24,7 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
 | :-- | :-- | :-- |
 | `contains` | string |  |
 | `states` | list of `Empty` or `Ongoing` or `PrepareCommit` or `PrepareAbort` or `CompleteCommit` or `CompleteAbort` |  |
-| `min_age_seconds` | number | Only transactions running at least this long. |
+| `min_age_seconds` | number | Only ids whose producer has been in use for at least this long. Combine it with states. |
 | `limit` | number 1 to 200 | Entries per page. Default `50`. |
 | `cursor` | string | next_cursor of the previous page. |
 
@@ -74,10 +75,10 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
       "id": "payments-exactly-once-0",
       "state": "Ongoing",
       "producer_id": 7295,
-      "producer_epoch": 12,
+      "producer_epoch": 36,
       "timeout_ms": 600000,
-      "started": "2026-12-25T17:59:15.725Z",
-      "running_ms": 230,
+      "started": "2026-12-25T18:34:19.271Z",
+      "running_ms": 278,
       "partitions": [{ "topic": "orders.dev.scratch", "partitions": [0] }]
     }
   ]
@@ -122,6 +123,35 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
 
 </details>
 
+## kafka_find_hanging_transactions
+
+**Find hanging transactions.** Find open transactions that no coordinator knows any more. They block read_committed consumers and compaction until somebody aborts them.
+
+> Consumers of payments.settled do not move on. Does a transaction hang?
+
+- **Permission for this example:** `topics.read` on `topic:payments.settled`
+- **Decision:** Runs at once.
+
+| Argument | Type | |
+| :-- | :-- | :-- |
+| `topics` | list of string | Every topic when left out. |
+| `min_age_seconds` | number | Leave out transactions that wrote more recently. 900 is the longest that Kafka allows by default. Default `900`. |
+
+**Example**
+
+```json
+{ "topics": ["payments.settled"] }
+```
+
+<details>
+<summary>Answer</summary>
+
+```json
+{ "hanging": [], "still_known_to_a_coordinator": 0, "topics_searched": 1 }
+```
+
+</details>
+
 ## kafka_abort_transaction
 
 **Abort transaction.** Fence the producer of a transactional id. Its open transaction is aborted and the running application instance fails and must restart.
@@ -150,11 +180,12 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
   "status": "dry_run",
   "summary": "Fence producer payments-exactly-once-0. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Fence producer payments-exactly-once-0",
     "changes": [
       { "what": "transaction", "before": "Ongoing", "after": "aborted" },
-      { "what": "producer epoch", "before": "12", "after": "a newer one" }
+      { "what": "producer epoch", "before": "36", "after": "a newer one" }
     ],
     "losses": ["Uncommitted records in 1 partition."],
     "warnings": ["The application using this id gets a fatal error and has to restart."],
@@ -168,7 +199,7 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
 
 ## kafka_abort_hanging_transaction
 
-**Abort hanging transaction.** Last resort: write an abort marker into one partition for a transaction that its coordinator no longer knows. Find it with kafka_describe_producers. Otherwise use kafka_abort_transaction.
+**Abort hanging transaction.** Last resort: write an abort marker into one partition for a transaction that its coordinator no longer knows. Find it with kafka_find_hanging_transactions. Otherwise use kafka_abort_transaction.
 
 > Consumers are stuck behind a transaction that no coordinator knows. Unblock them.
 
@@ -187,29 +218,3 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
 ```json
 { "topic": "orders.dev.scratch", "partition": 0, "producer_id": "4021" }
 ```
-
-<details>
-<summary>Answer with <code>dry_run: true</code>: the plan</summary>
-
-```json
-{
-  "status": "dry_run",
-  "summary": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0. Nothing was changed. Applying it needs approval from another person.",
-  "requires": "approval",
-  "plan": {
-    "title": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0",
-    "changes": [{ "what": "open transaction from offset", "before": "5", "after": null }],
-    "losses": [
-      "Records of this transaction become invisible to read_committed consumers."
-    ],
-    "warnings": [
-      "If the transaction is still known to its coordinator, this corrupts it. Check kafka_list_transactions."
-    ],
-    "irreversible": true,
-    "type_to_confirm": "orders.dev.scratch",
-    "validated_by": "gateway"
-  }
-}
-```
-
-</details>

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { type BrowserContext, chromium, type Page } from '@playwright/test';
+import { topic as describeTopic } from '../src/ops/shared.ts';
 import { allow, testGateway } from '../test/support/harness.ts';
 
 /**
@@ -19,7 +20,6 @@ type Who = 'aylin' | 'deniz' | 'mert';
 interface Running {
   url: string;
   links: Record<Who, string>;
-  id: Record<Who | 'bot', string>;
 }
 const child = spawn(process.execPath, ['test/support/demo.ts', '--port', '8799', '--traffic'], {
   cwd: root,
@@ -51,21 +51,6 @@ async function open(who: Who, colorScheme: 'light' | 'dark', size: [number, numb
   } else await page.goto('/');
   return page;
 }
-
-const api = (page: Page, method: string, path: string, body?: object) =>
-  page.evaluate(
-    async ([m, p, b]) => {
-      const session = (await (await fetch('/api/session')).json()) as { csrf: string };
-      const response = await fetch(`/api${p}`, {
-        method: m as string,
-        headers: { 'content-type': 'application/json', 'x-csrf-token': session.csrf },
-        ...(b ? { body: JSON.stringify(b) } : {}),
-      });
-      if (!response.ok) throw new Error(`${m} ${p}: ${response.status} ${await response.text()}`);
-      return await response.json().catch(() => undefined);
-    },
-    [method, path, body] as const,
-  );
 
 const settle = (page: Page) => page.waitForLoadState('networkidle').then(() => page.waitForTimeout(500));
 const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
@@ -135,19 +120,6 @@ async function film(): Promise<void> {
     frames.push(`file '${file}'`, `duration ${seconds}`);
   };
   const aylin = await open('aylin', 'light', size, 1);
-  await api(aylin, 'PUT', '/roles/retention', {
-    description: 'May ask for another retention.',
-    grants: [
-      {
-        effect: 'allow',
-        actions: ['topics.configs.alter'],
-        clusters: ['*'],
-        resources: ['topic:orders.*'],
-        requires: 'approval',
-      },
-    ],
-  });
-  await api(aylin, 'PATCH', `/principals/${running.id.deniz}`, { roles: ['on-call', 'retention'] });
   // The topic of the film comes and goes through a gateway of its own.
   const stage = testGateway();
   const admin = stage.caller('Admin', [allow(['*'])]);
@@ -157,6 +129,23 @@ async function film(): Promise<void> {
     replication: 3,
     settings: { 'retention.ms': '604800000' },
   });
+  // A week of returns, so that the plan has something to say about.
+  const writer = stage.pool.kafka(stage.pool.clusters[0]!, 'operator');
+  const { partitions } = await describeTopic(writer, topic);
+  await Promise.all(
+    partitions.map(({ partitionIndex: partition, leaderId: node }) => {
+      const records = Array.from({ length: 80 }, (_, i) => ({
+        topic,
+        partition,
+        value: Buffer.from(JSON.stringify({ id: `return-${i * 6 + partition}`, status: 'received' })),
+        timestamp: BigInt(Date.now() - (80 - i) * 7_200_000),
+      }));
+      return writer.call('Produce', [-1, 5_000, records, { compression: 'none' }], {
+        node,
+        operation: 'writing sample records',
+      });
+    }),
+  );
   try {
     const deniz = await open('deniz', 'light', size, 1);
     await deniz.goto('/assistant');

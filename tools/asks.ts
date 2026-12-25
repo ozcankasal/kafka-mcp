@@ -27,13 +27,15 @@ export const ASKS: Record<string, string> = {
   kafka_remove_group_members: 'shipping-pod-3 is gone for good. Remove it from its group.',
   kafka_delete_group: 'Delete the group of the old billing service.',
   kafka_list_reassignments: 'Is Kafka still moving partitions?',
-  kafka_reassign_partitions: 'Move partition 0 of orders.created so that broker 2 leads it.',
+  kafka_reassign_partitions:
+    'Move partition 0 of orders.dev.scratch so that broker 3 leads it, at 50 MB per second.',
   kafka_move_log_dirs: 'Put partition 0 of orders.created on the other disk of broker 1.',
   kafka_elect_leaders: 'The brokers are back. Let the preferred ones lead orders.dev.scratch again.',
   kafka_list_transactions: 'Are there open transactions?',
   kafka_describe_transactions: 'What is the transaction payments-exactly-once-0 doing?',
   kafka_describe_producers: 'Who writes to payments.settled?',
   kafka_abort_transaction: 'The producer payments-exactly-once-0 crashed. End its transaction.',
+  kafka_find_hanging_transactions: 'Consumers of payments.settled do not move on. Does a transaction hang?',
   kafka_abort_hanging_transaction:
     'Consumers are stuck behind a transaction that no coordinator knows. Unblock them.',
   kafka_list_acls: 'What may billing-service do in Kafka?',

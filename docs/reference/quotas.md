@@ -69,6 +69,7 @@ Limits for users, clients and addresses. [All operations](README.md)
   "status": "dry_run",
   "summary": "Change quotas of user orders-service. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Change quotas of user orders-service",
     "changes": [{ "what": "producer_byte_rate", "before": null, "after": "10485760" }],
@@ -77,7 +78,8 @@ Limits for users, clients and addresses. [All operations](README.md)
     ],
     "rollback": {
       "tool": "kafka_alter_quotas",
-      "arguments": { "user": "orders-service", "set": {}, "remove": ["producer_byte_rate"] }
+      "arguments": { "user": "orders-service", "set": {}, "remove": ["producer_byte_rate"] },
+      "needs_approval": true
     },
     "validated_by": "broker"
   }

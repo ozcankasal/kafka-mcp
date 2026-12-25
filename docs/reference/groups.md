@@ -63,7 +63,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
 
 ## kafka_describe_groups
 
-**Describe groups.** Show members, assigned partitions, committed offsets and lag of groups, with a diagnosis of what looks wrong.
+**Describe groups.** Show members, assigned partitions, committed offsets and lag of groups, since when they are behind, and a diagnosis of what looks wrong.
 
 > Why is billing-service behind?
 
@@ -94,8 +94,10 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
       "assignor": null,
       "epoch": null,
       "total_lag": 402,
+      "behind_since": "2026-12-25T01:20:35.610Z",
       "diagnosis": [
-        "Nothing is consuming: no member is connected, so the lag keeps growing."
+        "Nothing is consuming: no member is connected, so the lag keeps growing.",
+        "The oldest record that waits was written at 2026-12-25T01:20:35.610Z."
       ],
       "members": [],
       "offsets": [
@@ -104,14 +106,16 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
           "partition": 0,
           "committed": 160,
           "end": 240,
-          "lag": 80
+          "lag": 80,
+          "waiting_since": "2026-12-25T03:22:35.610Z"
         },
         {
           "topic": "orders.created",
           "partition": 1,
           "committed": 131,
           "end": 197,
-          "lag": 66
+          "lag": 66,
+          "waiting_since": "2026-12-25T05:12:35.610Z"
         },
         "… and 4 more"
       ]
@@ -124,7 +128,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
 
 ## kafka_alter_group_offsets
 
-**Reset group offsets.** Move the position of a stopped group in one topic: replay by going back, skip by going forward. Or prepare where a new consumer group starts. The plan shows old and new offsets and the call that undoes it.
+**Reset group offsets.** Move the position of a stopped group in one topic or in all of its topics: replay by going back, skip by going forward. Or prepare where a new consumer group starts. The plan shows old and new offsets and the call that undoes it.
 
 > Let billing-service process everything since 6 pm yesterday again.
 
@@ -135,10 +139,10 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
 | Argument | Type | |
 | :-- | :-- | :-- |
 | `group` **required** | string |  |
-| `topic` **required** | string |  |
+| `topic` | string | Every topic of the group when left out. |
 | `to` | string or ISO time | earliest, latest, an ISO time, an offset such as "1200", or a shift such as "-100" or "+50". |
-| `partitions` | list of number | All partitions when left out. |
-| `offsets` | object, name to string | Exact offset per partition, instead of to. For example {"0": "120", "1": "98"}. |
+| `partitions` | list of number | All partitions when left out. Needs a topic. |
+| `offsets` | object, name to string | Exact offsets instead of to: per partition, as in {"0": "120"}, or without a topic as in {"orders.created/0": "120"}. |
 
 **Example**
 
@@ -158,6 +162,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
   "status": "dry_run",
   "summary": "Reset billing-service on orders.created. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Reset billing-service on orders.created",
     "changes": [
@@ -172,7 +177,8 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
         "group": "billing-service",
         "topic": "orders.created",
         "offsets": { "0": "160", "1": "131", "2": "124", "3": "123", "4": "127", "5": "133" }
-      }
+      },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -210,6 +216,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
   "status": "dry_run",
   "summary": "Delete offsets of billing-service-old for orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete offsets of billing-service-old for orders.dev.scratch",
     "changes": [
@@ -226,7 +233,8 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
         "group": "billing-service-old",
         "topic": "orders.dev.scratch",
         "offsets": { "0": "0", "1": "0", "2": "0" }
-      }
+      },
+      "needs_approval": true
     },
     "validated_by": "gateway"
   }
@@ -309,6 +317,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
   "status": "dry_run",
   "summary": "Delete classic group billing-service-old. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete classic group billing-service-old",
     "changes": [

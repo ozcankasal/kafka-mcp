@@ -95,7 +95,7 @@ Find, create, change and delete topics. [All operations](README.md)
         {
           "partition": 0,
           "leader": 2,
-          "leader_epoch": 12,
+          "leader_epoch": 14,
           "replicas": [2, 3, 1],
           "in_sync": [1, 2, 3],
           "earliest": 0,
@@ -103,8 +103,8 @@ Find, create, change and delete topics. [All operations](README.md)
         },
         {
           "partition": 1,
-          "leader": 3,
-          "leader_epoch": 12,
+          "leader": 2,
+          "leader_epoch": 22,
           "replicas": [3, 1, 2],
           "in_sync": [1, 2, 3],
           "earliest": 0,
@@ -211,7 +211,11 @@ Find, create, change and delete topics. [All operations](README.md)
       "… and 1 more"
     ],
     "warnings": [],
-    "rollback": { "tool": "kafka_delete_topic", "arguments": { "topic": "orders.returns" } },
+    "rollback": {
+      "tool": "kafka_delete_topic",
+      "arguments": { "topic": "orders.returns" },
+      "needs_approval": true
+    },
     "validated_by": "broker"
   }
 }
@@ -295,8 +299,8 @@ Find, create, change and delete topics. [All operations](README.md)
   "plan": {
     "title": "Change 1 setting of orders.created",
     "changes": [{ "what": "retention.ms", "before": "604800000", "after": "259200000" }],
-    "losses": ["Records beyond the new retention.ms are deleted within minutes."],
-    "warnings": [],
+    "losses": [],
+    "warnings": ["No record is older than the new retention.ms yet."],
     "rollback": {
       "tool": "kafka_alter_topic_configs",
       "arguments": { "topic": "orders.created", "set": { "retention.ms": "604800000" } }
@@ -336,6 +340,7 @@ Find, create, change and delete topics. [All operations](README.md)
   "status": "dry_run",
   "summary": "Delete topic orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete topic orders.dev.scratch",
     "changes": [{ "what": "orders.dev.scratch", "before": "3 partitions", "after": null }],

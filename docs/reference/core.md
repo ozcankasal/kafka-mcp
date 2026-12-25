@@ -57,7 +57,7 @@ No arguments.
 | Argument | Type | |
 | :-- | :-- | :-- |
 | `action` **required** | string | Permission name, for example topics.create. |
-| `resource` **required** | string | type:name, for example topic:orders.created. Cluster-wide actions use cluster:kafka. |
+| `resource` **required** | string | type:name, for example topic:orders.created. The types are cluster, topic, group, transactional_id, principal, connector, subject, gateway. Cluster-wide actions use cluster:kafka. |
 
 **Example**
 
@@ -103,9 +103,9 @@ No arguments.
 
 ```json
 {
-  "id": "chg_TurvrL8mjsKp",
+  "id": "chg_IP64a1A1LrQR",
   "status": "pending",
-  "next": "Wait for a decision.",
+  "next": "Wait until somebody approves it at the link: Test Approver, admin. Then repeat the call.",
   "tool": "kafka_delete_topic",
   "cluster": "dev",
   "arguments": { "topic": "orders.dev.scratch" },
@@ -125,8 +125,8 @@ No arguments.
       "Written to by 2 producers in the last 10 minutes."
     ]
   },
-  "url": "http://localhost:8700/approvals/chg_TurvrL8mjsKp",
-  "expires_at": "2026-12-25T18:59:15.810Z",
+  "url": "http://localhost:8700/approvals/chg_IP64a1A1LrQR",
+  "expires_at": "2026-12-25T19:34:19.364Z",
   "note": null,
   "result": null
 }

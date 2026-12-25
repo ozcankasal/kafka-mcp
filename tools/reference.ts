@@ -217,11 +217,12 @@ function operation(op: Operation, answers: Record<string, unknown>): string[] {
   ];
 }
 
-function index(): string[] {
+function index(answers: Record<string, unknown>): string[] {
+  const unanswered = all.filter(op => !answers[op.name]).map(op => `\`${op.name}\``);
   return [
     '# Usage reference',
     '',
-    `All ${all.length} operations of the gateway. Each has an example that is sent to a real cluster in every test run, and the answer it gave.`,
+    `All ${all.length} operations of the gateway, each with an example. The tests send the examples to a real cluster, and the answers are shown here. Only ${unanswered.join(', ')} have none, because their examples need a cluster that is damaged or about to change. They have tests of their own.`,
     '',
     'An assistant finds the right operation by itself. You ask in your own words, as in the quotes below. The console offers the same operations as forms.',
     '',
@@ -242,7 +243,7 @@ function index(): string[] {
     '| `status` | Meaning |',
     '| :-- | :-- |',
     '| `dry_run` | The plan. Nothing was changed. |',
-    '| `confirmation_required` | The person who uses the client has to agree. Clients with elicitation ask right away. |',
+    '| `confirmation_required` | The person who uses the client has to agree. Clients with elicitation ask right away. Others get a link in `change_request`. |',
     '| `approval_required` | A second person has to agree, at the link in `change_request`. Send the same call again afterwards. |',
     '| `verified` | Done, read back, and it is as planned. |',
     '| `accepted_pending` | Kafka accepted it and is still working on it. |',
@@ -272,7 +273,12 @@ function index(): string[] {
     '',
     '## Operations',
     '',
-    'New agents and people start with the toolsets marked ●. More are switched on per person in the console. A toolset only decides what is offered. What is allowed is decided by [permissions](permissions.md).',
+    'New agents and people start with the toolsets marked ●, because a long list of tools costs a model context. There are two ways to get more:',
+    '',
+    '- for one client, in its address: `/mcp?toolsets=all`, or some of them: `/mcp?toolsets=topics,groups,security`',
+    '- for a person or an agent, in the console',
+    '',
+    'A toolset only decides what is listed. What is allowed is decided by [permissions](permissions.md).',
     '',
     ...sections.flatMap(section => {
       const [title, about] = SECTIONS[section];
@@ -421,7 +427,7 @@ export function referencePages(): Map<string, string> {
   const recorded = JSON.parse(readFileSync(resolve(import.meta.dirname, 'answers.json'), 'utf8'));
   const page = (lines: string[]) => `${[NOTICE, '', ...lines].join('\n').trimEnd()}\n`;
   return new Map([
-    ['README.md', page(index())],
+    ['README.md', page(index(recorded))],
     ...sections.map((section): [string, string] => {
       const [title, about] = SECTIONS[section];
       const list = of(section);

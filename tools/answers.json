@@ -21,9 +21,9 @@
     }
   },
   "kafka_get_change_request": {
-    "id": "chg_TurvrL8mjsKp",
+    "id": "chg_IP64a1A1LrQR",
     "status": "pending",
-    "next": "Wait for a decision.",
+    "next": "Wait until somebody approves it at the link: Test Approver, admin. Then repeat the call.",
     "tool": "kafka_delete_topic",
     "cluster": "dev",
     "arguments": {
@@ -51,8 +51,8 @@
         "Written to by 2 producers in the last 10 minutes."
       ]
     },
-    "url": "http://localhost:8700/approvals/chg_TurvrL8mjsKp",
-    "expires_at": "2026-12-25T18:59:15.810Z",
+    "url": "http://localhost:8700/approvals/chg_IP64a1A1LrQR",
+    "expires_at": "2026-12-25T19:34:19.364Z",
     "note": null,
     "result": null
   },
@@ -76,21 +76,21 @@
       "… and 1 more"
     ],
     "quorum": {
-      "leader": 1,
-      "epoch": 5,
-      "high_watermark": 15844,
+      "leader": 2,
+      "epoch": 8,
+      "high_watermark": 21957,
       "voters": [
         {
           "id": 1,
           "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
           "lag": 0,
-          "last_caught_up_ms_ago": 0
+          "last_caught_up_ms_ago": 44
         },
         {
           "id": 2,
           "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
           "lag": 0,
-          "last_caught_up_ms_ago": 45
+          "last_caught_up_ms_ago": 0
         },
         "… and 1 more"
       ],
@@ -127,7 +127,7 @@
       ],
       "down": []
     },
-    "partitions": 79,
+    "partitions": 82,
     "leaderless": {
       "count": 0,
       "partitions": []
@@ -136,26 +136,81 @@
       "count": 0,
       "partitions": []
     },
+    "at_min_isr": {
+      "count": 0,
+      "partitions": []
+    },
     "under_replicated": {
       "count": 0,
       "partitions": []
     },
-    "not_on_preferred_leader": 1,
+    "not_on_preferred_leader": {
+      "count": 53,
+      "in_topics_you_may_not_see": 24,
+      "partitions": [
+        {
+          "topic": "streams-word-count-KSTREAM-AGGREGATE-STATE-STORE-0000000003-changelog",
+          "partition": 0,
+          "leader": 2,
+          "in_sync": [
+            1,
+            2,
+            3
+          ],
+          "replicas": [
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "topic": "streams-word-count-KSTREAM-AGGREGATE-STATE-STORE-0000000003-changelog",
+          "partition": 2,
+          "leader": 2,
+          "in_sync": [
+            1,
+            2,
+            3
+          ],
+          "replicas": [
+            3,
+            1,
+            2
+          ]
+        },
+        "… and 27 more"
+      ]
+    },
+    "disks": [
+      {
+        "broker": 1,
+        "path": "/var/lib/kafka/data",
+        "online": true,
+        "free_percent": 82
+      },
+      {
+        "broker": 2,
+        "path": "/var/lib/kafka/data",
+        "online": true,
+        "free_percent": 82
+      },
+      "… and 1 more"
+    ],
     "reassignments_running": 0,
     "quorum": {
-      "leader": 1,
+      "leader": 2,
       "voters": [
         {
           "id": 1,
           "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
           "lag": 0,
-          "last_caught_up_ms_ago": 0
+          "last_caught_up_ms_ago": 48
         },
         {
           "id": 2,
           "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
           "lag": 0,
-          "last_caught_up_ms_ago": 47
+          "last_caught_up_ms_ago": 0
         },
         "… and 1 more"
       ]
@@ -170,8 +225,8 @@
             "path": "/var/lib/kafka/data",
             "online": true,
             "disk_bytes": 41954803712,
-            "free_bytes": 35406745600,
-            "partitions": 79,
+            "free_bytes": 34673213440,
+            "partitions": 82,
             "moving_in": 0,
             "largest_topics": [
               {
@@ -218,7 +273,7 @@
           {
             "partition": 0,
             "leader": 2,
-            "leader_epoch": 12,
+            "leader_epoch": 14,
             "replicas": [
               2,
               3,
@@ -234,8 +289,8 @@
           },
           {
             "partition": 1,
-            "leader": 3,
-            "leader_epoch": 12,
+            "leader": 2,
+            "leader_epoch": 22,
             "replicas": [
               3,
               1,
@@ -307,7 +362,8 @@
         "tool": "kafka_delete_topic",
         "arguments": {
           "topic": "orders.returns"
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "broker"
     }
@@ -345,10 +401,10 @@
           "after": "259200000"
         }
       ],
-      "losses": [
-        "Records beyond the new retention.ms are deleted within minutes."
+      "losses": [],
+      "warnings": [
+        "No record is older than the new retention.ms yet."
       ],
-      "warnings": [],
       "rollback": {
         "tool": "kafka_alter_topic_configs",
         "arguments": {
@@ -365,6 +421,10 @@
     "status": "dry_run",
     "summary": "Delete topic orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete topic orders.dev.scratch",
       "changes": [
@@ -511,6 +571,10 @@
     "status": "dry_run",
     "summary": "Delete 13 records from orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete 13 records from orders.dev.scratch",
       "changes": [
@@ -571,8 +635,10 @@
         "assignor": null,
         "epoch": null,
         "total_lag": 402,
+        "behind_since": "2026-12-25T01:20:35.610Z",
         "diagnosis": [
-          "Nothing is consuming: no member is connected, so the lag keeps growing."
+          "Nothing is consuming: no member is connected, so the lag keeps growing.",
+          "The oldest record that waits was written at 2026-12-25T01:20:35.610Z."
         ],
         "members": [],
         "offsets": [
@@ -581,14 +647,16 @@
             "partition": 0,
             "committed": 160,
             "end": 240,
-            "lag": 80
+            "lag": 80,
+            "waiting_since": "2026-12-25T03:22:35.610Z"
           },
           {
             "topic": "orders.created",
             "partition": 1,
             "committed": 131,
             "end": 197,
-            "lag": 66
+            "lag": 66,
+            "waiting_since": "2026-12-25T05:12:35.610Z"
           },
           "… and 4 more"
         ]
@@ -599,6 +667,10 @@
     "status": "dry_run",
     "summary": "Reset billing-service on orders.created. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Reset billing-service on orders.created",
       "changes": [
@@ -630,7 +702,8 @@
             "4": "127",
             "5": "133"
           }
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -639,6 +712,10 @@
     "status": "dry_run",
     "summary": "Delete offsets of billing-service-old for orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete offsets of billing-service-old for orders.dev.scratch",
       "changes": [
@@ -667,7 +744,8 @@
             "1": "0",
             "2": "0"
           }
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -695,6 +773,10 @@
     "status": "dry_run",
     "summary": "Delete classic group billing-service-old. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete classic group billing-service-old",
       "changes": [
@@ -719,28 +801,34 @@
     }
   },
   "kafka_list_reassignments": {
-    "reassignments": []
+    "reassignments": [],
+    "throttle": null
   },
   "kafka_reassign_partitions": {
     "status": "dry_run",
-    "summary": "Move 1 partition of orders.created. Nothing was changed. Applying it needs approval from another person.",
+    "summary": "Move 1 partition of orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
-      "title": "Move 1 partition of orders.created",
+      "title": "Move 1 partition of orders.dev.scratch",
       "changes": [
         {
           "what": "partition 0",
           "before": "2, 3, 1",
-          "after": "2, 3, 1"
+          "after": "3, 1, 2"
         }
       ],
       "warnings": [
-        "Copying uses network and disk of the brokers until it is finished."
+        "Copying uses network and disk of the brokers until it is finished.",
+        "The throttle also slows down replicas that catch up. It goes away by itself when the move finishes at once. Otherwise remove it with remove_throttle."
       ],
       "rollback": {
         "tool": "kafka_reassign_partitions",
         "arguments": {
-          "topic": "orders.created",
+          "topic": "orders.dev.scratch",
           "replicas": {
             "0": [
               2,
@@ -748,7 +836,8 @@
               1
             ]
           }
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -778,10 +867,11 @@
       "changes": [
         {
           "what": "partition 0 leader",
-          "before": "3",
-          "after": "1"
+          "before": "1",
+          "after": "2"
         }
       ],
+      "warnings": [],
       "validated_by": "gateway"
     }
   },
@@ -801,10 +891,10 @@
         "id": "payments-exactly-once-0",
         "state": "Ongoing",
         "producer_id": 7295,
-        "producer_epoch": 12,
+        "producer_epoch": 36,
         "timeout_ms": 600000,
-        "started": "2026-12-25T17:59:15.725Z",
-        "running_ms": 230,
+        "started": "2026-12-25T18:34:19.271Z",
+        "running_ms": 278,
         "partitions": [
           {
             "topic": "orders.dev.scratch",
@@ -830,10 +920,19 @@
       "… and 4 more"
     ]
   },
+  "kafka_find_hanging_transactions": {
+    "hanging": [],
+    "still_known_to_a_coordinator": 0,
+    "topics_searched": 1
+  },
   "kafka_abort_transaction": {
     "status": "dry_run",
     "summary": "Fence producer payments-exactly-once-0. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Fence producer payments-exactly-once-0",
       "changes": [
@@ -844,7 +943,7 @@
         },
         {
           "what": "producer epoch",
-          "before": "12",
+          "before": "36",
           "after": "a newer one"
         }
       ],
@@ -858,58 +957,38 @@
       "validated_by": "gateway"
     }
   },
-  "kafka_abort_hanging_transaction": {
-    "status": "dry_run",
-    "summary": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0. Nothing was changed. Applying it needs approval from another person.",
-    "requires": "approval",
-    "plan": {
-      "title": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0",
-      "changes": [
-        {
-          "what": "open transaction from offset",
-          "before": "5",
-          "after": null
-        }
-      ],
-      "losses": [
-        "Records of this transaction become invisible to read_committed consumers."
-      ],
-      "warnings": [
-        "If the transaction is still known to its coordinator, this corrupts it. Check kafka_list_transactions."
-      ],
-      "irreversible": true,
-      "type_to_confirm": "orders.dev.scratch",
-      "validated_by": "gateway"
-    }
-  },
   "kafka_list_acls": {
     "acls": [
       {
-        "resource_type": "group",
-        "resource_name": "billing-service",
+        "resource_type": "topic",
+        "resource_name": "*",
         "pattern": "literal",
-        "principal": "User:billing-service",
+        "principal": "User:gateway-operator",
         "host": "*",
-        "operation": "describe",
+        "operation": "write",
         "permission": "allow"
       },
       {
-        "resource_type": "group",
-        "resource_name": "billing-service",
-        "pattern": "literal",
-        "principal": "User:billing-service",
+        "resource_type": "topic",
+        "resource_name": "orders.",
+        "pattern": "prefixed",
+        "principal": "User:orders-service",
         "host": "*",
-        "operation": "read",
+        "operation": "write",
         "permission": "allow"
-      },
-      "… and 5 more"
+      }
     ],
-    "total": 7
+    "total": 2,
+    "note": "Super users of the brokers may do everything and do not appear here."
   },
   "kafka_create_acls": {
     "status": "dry_run",
     "summary": "Create 2 ACLs for User:reporting. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Create 2 ACLs for User:reporting",
       "changes": [
@@ -948,7 +1027,8 @@
               "permission": "allow"
             }
           ]
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -957,6 +1037,10 @@
     "status": "dry_run",
     "summary": "Delete 1 ACL of User:reporting-old. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete 1 ACL of User:reporting-old",
       "changes": [
@@ -983,7 +1067,8 @@
               "permission": "allow"
             }
           ]
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -991,24 +1076,14 @@
   "kafka_list_credentials": {
     "scram_users": [
       {
-        "user": "svc.my3aa2onakui0",
+        "user": "svc.my3bw9xzitz6a",
         "credentials": [
           {
             "mechanism": "SCRAM-SHA-512",
             "iterations": 8192
           }
         ]
-      },
-      {
-        "user": "svc.my3agw55pmg5j",
-        "credentials": [
-          {
-            "mechanism": "SCRAM-SHA-512",
-            "iterations": 8192
-          }
-        ]
-      },
-      "… and 1 more"
+      }
     ],
     "delegation_tokens": [
       {
@@ -1029,13 +1104,17 @@
           "User:gateway-admin"
         ]
       },
-      "… and 1 more"
+      "… and 5 more"
     ]
   },
   "kafka_alter_scram_user": {
     "status": "dry_run",
     "summary": "Create the SCRAM-SHA-512 password of reporting. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Create the SCRAM-SHA-512 password of reporting",
       "changes": [
@@ -1056,6 +1135,10 @@
     "status": "dry_run",
     "summary": "Create a delegation token for User:nightly-export. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Create a delegation token for User:nightly-export",
       "changes": [
@@ -1078,6 +1161,10 @@
     "status": "dry_run",
     "summary": "Change quotas of user orders-service. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Change quotas of user orders-service",
       "changes": [
@@ -1098,7 +1185,8 @@
           "remove": [
             "producer_byte_rate"
           ]
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "broker"
     }
@@ -1427,6 +1515,10 @@
     "status": "dry_run",
     "summary": "Create connector orders-to-file. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Create connector orders-to-file",
       "changes": [
@@ -1447,7 +1539,8 @@
         "tool": "kafka_delete_connector",
         "arguments": {
           "connector": "orders-to-file"
-        }
+        },
+        "needs_approval": true
       },
       "validated_by": "gateway"
     }
@@ -1472,6 +1565,10 @@
     "status": "dry_run",
     "summary": "Change offsets of connector shipped-archive. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Change offsets of connector shipped-archive",
       "changes": [
@@ -1510,6 +1607,10 @@
     "status": "dry_run",
     "summary": "Delete connector shipped-to-file. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete connector shipped-to-file",
       "changes": [
@@ -1548,7 +1649,7 @@
   "kafka_get_schema": {
     "subject": "orders.created-value",
     "version": 1,
-    "id": 37,
+    "id": 65,
     "type": "AVRO",
     "schema": "{\"type\":\"record\",\"name\":\"Order\",\"fields\":[{\"name\":\"id\",\"type\":\"string\",\"default\":\"\"},{\"name\":\"status\",\"type\":\"string\",\"default\":\"\"}]}",
     "references": [],
@@ -1556,7 +1657,8 @@
     "versions": [
       1
     ],
-    "compatibility": "BACKWARD"
+    "compatibility": "BACKWARD",
+    "compatibility_from": "registry"
   },
   "kafka_check_schema": {
     "subject": "orders.created-value",
@@ -1594,11 +1696,18 @@
       "changes": [
         {
           "what": "compatibility",
-          "before": "BACKWARD",
+          "before": "BACKWARD (from the registry)",
           "after": "FULL_TRANSITIVE"
         }
       ],
       "warnings": [],
+      "rollback": {
+        "tool": "kafka_set_schema_compatibility",
+        "arguments": {
+          "subject": "orders.created-value",
+          "level": "INHERIT"
+        }
+      },
       "validated_by": "gateway"
     }
   },
@@ -1606,6 +1715,10 @@
     "status": "dry_run",
     "summary": "Delete 1 version of orders.legacy-value. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Delete 1 version of orders.legacy-value",
       "changes": [
@@ -1625,6 +1738,10 @@
     "status": "dry_run",
     "summary": "Set feature transaction.version to level 1. Nothing was changed. Applying it needs approval from another person.",
     "requires": "approval",
+    "can_be_approved_by": [
+      "Test Approver",
+      "admin"
+    ],
     "plan": {
       "title": "Set feature transaction.version to level 1",
       "changes": [

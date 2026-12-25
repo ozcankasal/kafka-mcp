@@ -26,9 +26,11 @@ Read, write, search and delete records, and work with share groups. [All operati
 | `partitions` | list of number |  |
 | `limit` | number 1 to 10000 | Lowered to your limit when above it. Default `10`. |
 | `contains` | string | Only records whose masked key or value has this text. |
-| `where` | object | Only JSON values where this dotted field has this value. Masked fields cannot be used. |
+| `where` | object | Only JSON values where this dotted field has this value. Compared with what you see, so a masked value matches its hash, not the original. |
 | `where.field` **required** | string |  |
 | `where.equals` **required** | string or number or boolean or `null` |  |
+| `fields` | list of string | Return only these dotted fields of JSON values. |
+| `count_by` | string | Count records by this dotted field instead of returning them. Covers up to 20,000 records: the newest, or those since from. |
 | `uncommitted` | boolean | Include records of open and aborted transactions. Default `false`. |
 | `cursor` | string | next_cursor of the previous call, to continue reading forward. |
 
@@ -224,6 +226,7 @@ Read, write, search and delete records, and work with share groups. [All operati
   "status": "dry_run",
   "summary": "Delete 13 records from orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
   "requires": "approval",
+  "can_be_approved_by": ["Test Approver", "admin"],
   "plan": {
     "title": "Delete 13 records from orders.dev.scratch",
     "changes": [
