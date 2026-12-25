@@ -161,13 +161,14 @@ export class KafkaClient {
     throw toGatewayError(lastError, options.operation);
   }
 
-  async metadata(topics: string[] | null = []): Promise<Metadata> {
+  /** What one broker knows about the cluster: the given one, or any. */
+  async metadata(topics: string[] | null = [], node?: number): Promise<Metadata> {
     const response = await this.call<{
       clusterId: string | null;
       controllerId: number;
       brokers: Metadata['brokers'];
       topics: (Omit<MetadataTopic, 'name'> & { name: string | null })[];
-    }>('Metadata', [topics, false, false], { operation: 'reading cluster metadata', partial: true });
+    }>('Metadata', [topics, false, false], { node, operation: 'reading cluster metadata', partial: true });
     this.#brokers = new Map(response.brokers.map(b => [b.nodeId, { host: b.host, port: b.port }]));
     return {
       clusterId: response.clusterId ?? '',

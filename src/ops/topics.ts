@@ -9,6 +9,7 @@ import {
   count,
   EARLIEST,
   EARLIEST_LOCAL,
+  everyBroker,
   groupsUsing,
   key,
   LATEST,
@@ -323,10 +324,9 @@ export const createTopic = write({
   },
   apply: async ({ kafka, writer }, input, { state }) => {
     await writer.call('CreateTopics', [state, 15_000, false], { operation: `creating topic ${input.topic}` });
-    const ready = await until(async () => {
-      const created = await topic(kafka, input.topic);
-      return created.partitions.length > 0 && created.partitions.every(p => p.leaderId >= 0);
-    });
+    const ready = await until(() =>
+      everyBroker(kafka, input.topic, created => created?.partitions.every(p => p.leaderId >= 0)),
+    );
     return {
       status: ready ? 'verified' : 'accepted_pending',
       summary: ready
@@ -578,10 +578,7 @@ export const deleteTopic = write({
     await writer.call('DeleteTopics', [[{ topicId: state }], 15_000], {
       operation: `deleting topic ${input.topic}`,
     });
-    const gone = await until(async () => {
-      const { topics: found } = await kafka.metadata([input.topic]);
-      return found[0]?.errorCode === 3;
-    });
+    const gone = await until(() => everyBroker(kafka, input.topic, left => left === undefined));
     return {
       status: gone ? 'verified' : 'accepted_pending',
       summary: gone ? `Topic ${input.topic} no longer exists.` : `Kafka is still deleting ${input.topic}.`,

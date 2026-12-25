@@ -71,6 +71,20 @@ export async function topic(kafka: KafkaClient, name: string): Promise<MetadataT
   return (await topics(kafka, [name])).get(name)!;
 }
 
+/**
+ * Whether every broker says the same about a topic. Brokers learn about changes one after
+ * another, and the next call may reach any of them.
+ */
+export async function everyBroker(
+  kafka: KafkaClient,
+  name: string,
+  agrees: (topic: MetadataTopic | undefined) => boolean | undefined,
+): Promise<boolean> {
+  const nodes = await kafka.brokerIds();
+  const views = await Promise.all(nodes.map(node => kafka.metadata([name], node)));
+  return views.every(({ topics: [found] }) => agrees(found?.errorCode === 0 ? found : undefined) === true);
+}
+
 export function pickPartitions(target: MetadataTopic, wanted: number[] | undefined): number[] {
   const all = target.partitions.map(p => p.partitionIndex);
   const unknown = wanted?.filter(p => !all.includes(p)) ?? [];

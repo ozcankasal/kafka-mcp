@@ -13,6 +13,7 @@ export default defineConfig({
         testTimeout: 60_000,
         hookTimeout: 30_000,
         setupFiles: ['test/support/record-calls.ts'],
+        globalSetup: ['test/support/sweep.ts'],
       }),
       // Changes the cluster itself, so it runs alone.
       project('disruptive', ['test/disruptive/**/*.test.ts'], {

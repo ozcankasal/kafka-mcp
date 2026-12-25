@@ -112,6 +112,18 @@ it('removes a static member', async () => {
   }
 });
 
+it('prepares where a group starts that does not exist yet', async () => {
+  const group = unique('test-new');
+  const input = { group, topic, offsets: { '0': '4', '1': '6' } };
+  const { plan } = await gateway.ok(admin, 'kafka_alter_group_offsets', { ...input, dry_run: true });
+  expect(plan.changes[0]).toEqual({ what: 'partition 0', before: null, after: '4' });
+  expect(plan.warnings[0]).toContain('does not exist yet');
+  expect(plan.rollback).toEqual({ tool: 'kafka_delete_group', arguments: { group } });
+  expect((await gateway.approved(admin, 'kafka_alter_group_offsets', input)).status).toBe('verified');
+  expect(await describeGroup(group)).toMatchObject({ state: 'Empty', total_lag: 10 });
+  await gateway.approved(admin, 'kafka_delete_group', { group });
+});
+
 describe('transactions', () => {
   it('lists, describes and fences an open transaction', async () => {
     const writer = gateway.pool.kafka(gateway.pool.clusters[0]!, 'operator');

@@ -386,13 +386,24 @@ async function mustBeEmpty(kafka: KafkaClient, name: string): Promise<GroupListi
   return group;
 }
 
+/** Like Kafka's own tools, this accepts a group that does not exist yet, to prepare where it starts. */
+async function emptyOrNew(kafka: KafkaClient, name: string): Promise<GroupListing & { isNew?: true }> {
+  try {
+    return await mustBeEmpty(kafka, name);
+  } catch (error) {
+    if (!(error instanceof GatewayError && error.code === 'not_found_or_denied')) throw error;
+    const coordinator = await kafka.coordinator('GROUP', name);
+    return { group: name, type: 'classic', state: 'Dead', protocol: '', coordinator, isNew: true };
+  }
+}
+
 const TARGET = /^(earliest|latest|[+-]\d+|\d+)$/;
 
 export const alterGroupOffsets = write({
   name: 'kafka_alter_group_offsets',
   title: 'Reset group offsets',
   description:
-    'Move the position of a stopped group in one topic: replay by going back, skip by going forward. The plan shows old and new offsets and the call that undoes it.',
+    'Move the position of a stopped group in one topic: replay by going back, skip by going forward. Or prepare where a new consumer group starts. The plan shows old and new offsets and the call that undoes it.',
   toolset: 'groups',
   action: 'groups.offsets.alter',
   identity: 'operator',
@@ -418,7 +429,7 @@ export const alterGroupOffsets = write({
   needs: input => [on('groups.offsets.alter', 'group', input.group), on('topics.read', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     precondition((input.to === undefined) !== (input.offsets === undefined), 'Give either to or offsets.');
-    const group = await mustBeEmpty(kafka, input.group);
+    const group = await emptyOrNew(kafka, input.group);
     const target = await topic(kafka, input.topic);
     const exact = input.offsets && Object.keys(input.offsets).map(Number);
     const partitions = pickPartitions(target, exact ?? input.partitions);
@@ -445,7 +456,9 @@ export const alterGroupOffsets = write({
         wanted.set(p, offset < 0n ? range.get(p)!.latest : offset);
       }
     }
-    const warnings: string[] = [];
+    const warnings = group.isNew
+      ? [`Group "${input.group}" does not exist yet. Consumers that use this name will start here.`]
+      : [];
     for (const [p, offset] of wanted) {
       const { earliest, latest } = range.get(p)!;
       const capped = offset > latest ? latest : offset;
@@ -488,13 +501,15 @@ export const alterGroupOffsets = write({
                 },
               },
             }
-          : {}),
+          : group.isNew
+            ? { rollback: { tool: 'kafka_delete_group', arguments: { group: input.group } } }
+            : {}),
         validated_by: 'gateway' as const,
       },
       // "latest" moves while an approval is pending. What was approved is the committed position it starts from.
       binds: {
         topicId: target.topicId,
-        type: group.type,
+        type: group.isNew ? 'new' : group.type,
         before: [...before].sort((a, b) => a[0] - b[0]),
         ...(to === 'latest' ? {} : { wanted: [...wanted] }),
       },
