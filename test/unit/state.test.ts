@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -31,6 +31,13 @@ const entry = (operation: string) => ({
   decision: 'allowed' as const,
   requestId: `req-${operation}`,
   body: { reason: operation },
+});
+
+it('keeps its files readable for the owner only', () => {
+  new AuditLog(db, Keyring.load(undefined, folder)).append(entry('one'));
+  const files = readdirSync(folder);
+  expect(files).toContain('gateway.db-wal');
+  for (const file of files) expect([file, statSync(join(folder, file)).mode & 0o077]).toEqual([file, 0]);
 });
 
 describe('the audit log', () => {

@@ -153,13 +153,15 @@ function anchorPaths(value: unknown, base: string): unknown {
   return value;
 }
 
-/** An empty url switches a service off, so that a variable can decide whether there is one. */
+/** What a variable left empty counts as not set. An empty url switches a service off. */
 function dropUnused(raw: any): unknown {
   if (!Array.isArray(raw?.clusters)) return raw;
+  const { assistant = {} } = raw;
   const used = ([name, value]: [string, any]) =>
     !(['connect', 'schema_registry'].includes(name) && value?.url === '');
   return {
     ...raw,
+    assistant: Object.fromEntries(Object.entries(assistant ?? {}).filter(([, value]) => value !== '')),
     clusters: raw.clusters.map((c: unknown) =>
       c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(used)) : c,
     ),

@@ -27,7 +27,7 @@ function connect(config: Config['assistant']): OpenAI {
   return new OpenAI({
     maxRetries: 2,
     // Local servers need no key, but the SDK insists on one.
-    apiKey: key ?? 'none',
+    apiKey: key || 'none',
     ...(config.base_url ? { baseURL: config.base_url } : {}),
   });
 }
