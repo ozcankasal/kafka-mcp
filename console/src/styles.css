@@ -907,6 +907,11 @@ tr.broken .gutter::after {
   gap: 12px;
 }
 
+/* The composer covers the lower end of the page, so the end of an answer stops above it. */
+.talk .end {
+  scroll-margin-bottom: 190px;
+}
+
 .composer {
   position: sticky;
   bottom: 0;

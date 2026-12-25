@@ -12,6 +12,12 @@ test('the assistant answers from the live cluster with the rights of the person'
   await deniz.getByLabel('Your question').fill('Keep orders.created for 14 days');
   await deniz.keyboard.press('Enter');
   await expect(deniz.locator('.answer').last()).toContainText(/topics\.configs\.alter|may not|not allowed/i);
+  // The end of the answer is not hidden behind the question box.
+  const bottom = async (selector: string) => {
+    const box = (await deniz.locator(selector).last().boundingBox())!;
+    return { top: box.y, end: box.y + box.height };
+  };
+  await expect.poll(async () => (await bottom('.answer')).end <= (await bottom('.composer')).top).toBe(true);
   await deniz.getByRole('button', { name: 'New conversation' }).click();
   await expect(deniz.getByRole('heading', { name: 'Good first questions' })).toBeVisible();
 });

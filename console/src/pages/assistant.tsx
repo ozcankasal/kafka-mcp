@@ -43,10 +43,10 @@ export function AssistantPage() {
   const abort = useRef<AbortController>(undefined);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => () => abort.current?.abort(), []);
-  // Follows the answer while it grows.
+  // Follows the answer while it grows, up to its last line.
   useEffect(() => {
-    if (busy) end.current?.scrollIntoView({ block: 'nearest' });
-  }, [turns, busy]);
+    if (turns.length > 0) end.current?.scrollIntoView({ block: 'nearest' });
+  }, [turns]);
 
   const add = (change: (pieces: Piece[]) => Piece[]) =>
     setTurns(all => all.map((t, i) => (i === all.length - 1 ? { ...t, pieces: change(t.pieces) } : t)));
@@ -168,7 +168,7 @@ export function AssistantPage() {
           </div>
         </article>
       ))}
-      <div ref={end} />
+      <div ref={end} className="end" />
 
       <form className="composer" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="question">
@@ -214,8 +214,10 @@ export function AssistantPage() {
 function CallView({ call }: { call: Call }) {
   const { result } = call;
   const request = result?.data?.change_request as { id: string } | undefined;
-  const kind = !result ? 'waiting' : !result.ok ? 'refused' : request ? 'waiting' : 'allowed';
-  const words = !result ? 'running' : !result.ok ? 'refused' : request ? 'waits for a person' : 'done';
+  // A change that ran after its approval still names the request.
+  const waits = ['approval_required', 'confirmation_required'].includes(result?.data?.status);
+  const kind = !result || waits ? 'waiting' : result.ok ? 'allowed' : 'refused';
+  const words = !result ? 'running' : waits ? 'waits for a person' : result.ok ? 'done' : 'refused';
   const body = result && (result.ok ? <Data value={result.data} /> : <p>{result.data.error.message}</p>);
   return (
     <details className="call">
