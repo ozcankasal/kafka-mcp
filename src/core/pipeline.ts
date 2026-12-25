@@ -289,7 +289,7 @@ export class Pipeline {
     const { config } = this.#deps;
     if (op.kind === 'read' && op.global) return config.clusters[0]!;
     if (id === undefined && config.clusters.length === 1) return config.clusters[0]!;
-    const visible = this.#visibleClusters(caller);
+    const visible = this.visibleClusters(caller);
     const found = visible.find(c => c.id === id);
     if (found) return found;
     throw new GatewayError(
@@ -301,7 +301,8 @@ export class Pipeline {
     );
   }
 
-  #visibleClusters(caller: Caller): ClusterConfig[] {
+  /** The clusters on which the caller may do anything at all. */
+  visibleClusters(caller: Caller): ClusterConfig[] {
     const actions = new Set([...this.#deps.operations.values()].map(op => op.action));
     return this.#deps.config.clusters.filter(c =>
       [...actions].some(
@@ -411,7 +412,7 @@ export class Pipeline {
           .call(api, [...args, true], { operation, node, partial: true });
       },
       gateway: {
-        clusters: () => this.#visibleClusters(caller),
+        clusters: () => this.visibleClusters(caller),
         explain: (need, id) => this.decide(caller, need, id),
         grantors: () => this.#grantors(),
         change: id => {

@@ -126,8 +126,22 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
     return await next();
   });
 
+  /** Asked before the console looks by itself, so that opening a page is never written down as refused. */
+  const seesHealth = (caller: Caller, cluster: string): boolean =>
+    decide(caller.roles, {
+      action: 'cluster.read',
+      cluster,
+      resource: { type: 'cluster', name: 'kafka' },
+    }).allowed;
+
   app.get('/session', c => {
-    const { principal, roles } = c.get('caller');
+    const caller = c.get('caller');
+    const { principal, roles } = caller;
+    const usable = new Set(pipeline.visibleClusters(caller).map(k => k.id));
+    // Whoever writes rules or reads the log has to know the clusters that these name.
+    const knowsAll = (['gateway.roles.manage', 'gateway.masking.manage', 'gateway.audit.read'] as const).some(
+      a => may(caller, a),
+    );
     const session = c.get('session');
     return c.json({
       csrf: session.csrf,
@@ -139,15 +153,18 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
         email: principal.email,
         roles: roles.map(r => r.name),
       },
-      permissions: GATEWAY_ACTIONS.filter(a => may(c.get('caller'), a)),
-      clusters: config.clusters.map(k => ({
-        id: k.id,
-        name: k.name,
-        environment: k.environment,
-        read_only: k.read_only,
-        connect: Boolean(k.connect),
-        schema_registry: Boolean(k.schema_registry),
-      })),
+      permissions: GATEWAY_ACTIONS.filter(a => may(caller, a)),
+      clusters: config.clusters
+        .filter(k => knowsAll || usable.has(k.id))
+        .map(k => ({
+          id: k.id,
+          name: k.name,
+          environment: k.environment,
+          read_only: k.read_only,
+          connect: Boolean(k.connect),
+          schema_registry: Boolean(k.schema_registry),
+          usable: usable.has(k.id),
+        })),
       emergency: directory.activeBreakGlass(principal.id) ?? null,
       may_use_emergency: roles.some(r => r.grants.some(g => g.breakGlass)),
       assistant: assistant.describe(),
@@ -281,7 +298,8 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
     const people = directory.principals();
     const since = Math.floor(Date.now() / 3_600_000 - 23) * 3_600_000;
     const health = await Promise.all(
-      config.clusters.map(async cluster => {
+      pipeline.visibleClusters(caller).map(async cluster => {
+        if (!seesHealth(caller, cluster.id)) return { cluster: cluster.id };
         const reply = await pipeline.execute(caller, 'kafka_check_health', { cluster: cluster.id });
         return {
           cluster: cluster.id,
@@ -823,7 +841,9 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
   app.get('/coverage', async c => {
     const caller = c.get('caller');
     const reports = await Promise.all(
-      config.clusters.map(async cluster => {
+      pipeline.visibleClusters(caller).map(async cluster => {
+        if (!seesHealth(caller, cluster.id))
+          return { cluster: cluster.id, error: 'Your roles do not let you see the cluster itself.' };
         const reply = await pipeline.execute(caller, 'kafka_describe_cluster', {
           cluster: cluster.id,
           include_apis: true,
