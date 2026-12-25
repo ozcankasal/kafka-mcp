@@ -57,12 +57,14 @@ export interface Metadata {
 }
 
 interface CallOptions {
-  /** Broker to ask. Any broker when omitted. */
-  node?: number | undefined;
+  /** Broker to ask, or how to find it, which is done again before each attempt. Any broker when omitted. */
+  node?: number | (() => Promise<number>) | undefined;
   /** Describes the call in error messages, for example "deleting topic orders". */
   operation: string;
   /** Returns the parsed response even when some entries carry error codes. */
   partial?: boolean;
+  /** The broker recognises a repeated request, so a change may be sent again after a lost connection. */
+  repeatable?: boolean;
 }
 
 const REQUEST_TIMEOUT = 15_000;
@@ -131,7 +133,8 @@ export class KafkaClient {
       if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 150 * 2 ** attempt));
       let sent = false;
       try {
-        const connection = await this.#connect(options.node, attempt);
+        const node = typeof options.node === 'function' ? await options.node() : options.node;
+        const connection = await this.#connect(node, attempt);
         const resolved = typeof api === 'string' ? await this.#resolve(api) : api;
         sent = true;
         if (kafkaCalls.hasSubscribers) {
@@ -139,15 +142,19 @@ export class KafkaClient {
         }
         return await resolved.async(connection, ...args);
       } catch (error) {
-        if (error instanceof ResponseError && options.partial && error.response) return error.response;
         lastError = error;
-        if (isSafeToResend(error)) {
+        const again = isSafeToResend(error) && attempt < MAX_ATTEMPTS - 1;
+        if (options.partial && error instanceof ResponseError && error.response) {
+          // Another broker can only give another answer when it is looked up again.
+          if (!(again && typeof options.node === 'function')) return error.response;
+        }
+        if (again) {
           this.#brokers.clear();
           continue;
         }
         if (isConnectionProblem(error)) {
           this.#brokers.clear();
-          if (!sent || !this.mutating) continue;
+          if (!sent || !this.mutating || options.repeatable) continue;
           // The request may have been executed. Sending it again could apply it twice.
           throw new GatewayError(
             'outcome_unknown',
@@ -215,6 +222,11 @@ export class KafkaClient {
     if (node === undefined)
       throw new GatewayError('kafka_unavailable', 'No coordinator is available.', { retryable: true });
     return node;
+  }
+
+  /** For calls that only the coordinator answers. It moves when a broker stops or comes back. */
+  coordinatorOf(type: keyof typeof FindCoordinatorKeyTypes, key: string): () => Promise<number> {
+    return () => this.coordinator(type, key);
   }
 
   async #connect(node: number | undefined, attempt: number): Promise<Connection> {

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { KafkaClient, MetadataTopic } from '../kafka/client.ts';
 import { describeClusterV2 } from '../kafka/codecs/admin.ts';
-import { errorMessage, errorName } from '../kafka/protocol-errors.ts';
+import { errorMessage, errorName, mayPass } from '../kafka/protocol-errors.ts';
 import { GatewayError, missing } from './define.ts';
 
 export const topicName = z
@@ -50,7 +50,7 @@ export function check(errorCode: number, message: string | null | undefined, doi
   throw new GatewayError(
     'kafka_error',
     `Kafka refused ${doing}: ${errorMessage(errorCode, message)} (${errorName(errorCode)})`,
-    { details: { broker_errors: [errorName(errorCode)] } },
+    { retryable: mayPass(errorCode), details: { broker_errors: [errorName(errorCode)] } },
   );
 }
 
@@ -106,62 +106,130 @@ export interface OffsetAt {
 
 export const key = (topicName: string, partition: number): string => `${topicName}/${partition}`;
 
-/** Offsets for any mix of topics, partitions and points in time, asked from each partition's leader. */
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** How long to wait for a leader or a coordinator that is just moving, before each further question. */
+const PAUSES = [100, 250, 500, 1_000];
+
+/**
+ * Answers of a broker that does not lead the partition, or only just started to: not leader (6),
+ * fenced epoch (74), unknown epoch (75), offset not available (78).
+ */
+export const LEADER_MOVED = new Set([6, 74, 75, 78]);
+/** Answers of a broker that does not coordinate the group, or is still loading it. */
+const COORDINATOR_MOVED = new Set([14, 15, 16]);
+const LEADER_NOT_AVAILABLE = 5;
+const GROUP_ID_NOT_FOUND = 69;
+
+interface Place {
+  topic: MetadataTopic;
+  partition: number;
+}
+
+/**
+ * Asks the leader of each partition. When a partition is just changing its leader, the new
+ * one is asked. Partitions without a leader have no answer.
+ */
+export async function askLeaders<P extends Place, A extends { errorCode: number }>(
+  kafka: KafkaClient,
+  wanted: P[],
+  ask: (node: number, places: P[]) => Promise<[place: string, answer: A][]>,
+): Promise<Map<string, A>> {
+  const answers = new Map<string, A>();
+  let open = wanted;
+  for (let attempt = 0; open.length > 0; attempt++) {
+    const byLeader = Map.groupBy(
+      open,
+      w => w.topic.partitions.find(p => p.partitionIndex === w.partition)?.leaderId ?? -1,
+    );
+    byLeader.delete(-1);
+    const lists = await Promise.all([...byLeader].map(([node, places]) => ask(node, places)));
+    for (const [place, answer] of lists.flat()) answers.set(place, answer);
+    const moved = open.filter(w =>
+      LEADER_MOVED.has(answers.get(key(w.topic.name, w.partition))?.errorCode ?? 0),
+    );
+    if (moved.length === 0 || attempt === PAUSES.length) break;
+    await pause(PAUSES[attempt]!);
+    const { topics: found } = await kafka.metadata([...new Set(moved.map(m => m.topic.name))]);
+    const current = new Map(found.map(t => [t.name, t]));
+    open = moved.map(m => ({ ...m, topic: current.get(m.topic.name) ?? m.topic }));
+  }
+  return answers;
+}
+
+/** Offsets for any mix of topics, partitions and points in time. */
 export async function listOffsets(
   kafka: KafkaClient,
-  wanted: { topic: MetadataTopic; partition: number; at: bigint }[],
+  wanted: (Place & { at: bigint })[],
   isolation: 0 | 1 = 0,
 ): Promise<Map<string, OffsetAt>> {
-  const byLeader = new Map<number, typeof wanted>();
-  const result = new Map<string, OffsetAt>();
-  for (const item of wanted) {
-    const leader = item.topic.partitions.find(p => p.partitionIndex === item.partition)?.leaderId ?? -1;
-    if (leader < 0) {
-      result.set(key(item.topic.name, item.partition), {
-        offset: -1n,
-        timestamp: -1n,
-        leaderEpoch: -1,
-        errorCode: 5,
-      });
-      continue;
-    }
-    byLeader.set(leader, [...(byLeader.get(leader) ?? []), item]);
-  }
-  await Promise.all(
-    [...byLeader].map(async ([node, items]) => {
-      const grouped = Map.groupBy(items, i => i.topic.name);
-      const response = await kafka.call<{
-        topics: {
-          name: string;
-          partitions: {
-            partitionIndex: number;
-            errorCode: number;
-            timestamp: bigint;
-            offset: bigint;
-            leaderEpoch: number;
-          }[];
-        }[];
-      }>(
-        'ListOffsets',
-        [
-          -1,
-          isolation,
-          [...grouped].map(([name, list]) => ({
-            name,
-            partitions: list.map(i => ({
-              partitionIndex: i.partition,
-              currentLeaderEpoch: -1,
-              timestamp: i.at,
-            })),
+  const answers = await askLeaders<(typeof wanted)[number], OffsetAt>(kafka, wanted, async (node, places) => {
+    const { topics: found } = await kafka.call<{
+      topics: { name: string; partitions: (OffsetAt & { partitionIndex: number })[] }[];
+    }>(
+      'ListOffsets',
+      [
+        -1,
+        isolation,
+        [...Map.groupBy(places, i => i.topic.name)].map(([name, list]) => ({
+          name,
+          partitions: list.map(i => ({
+            partitionIndex: i.partition,
+            currentLeaderEpoch: -1,
+            timestamp: i.at,
           })),
-        ],
-        { node, operation: 'reading offsets', partial: true },
+        })),
+      ],
+      { node, operation: 'reading offsets', partial: true },
+    );
+    return found.flatMap(t =>
+      t.partitions.map(p => [key(t.name, p.partitionIndex), p] as [string, OffsetAt]),
+    );
+  });
+  for (const { topic: at, partition } of wanted) {
+    const place = key(at.name, partition);
+    if (answers.has(place)) continue;
+    answers.set(place, { offset: -1n, timestamp: -1n, leaderEpoch: -1, errorCode: LEADER_NOT_AVAILABLE });
+  }
+  return answers;
+}
+
+export interface ActiveProducer {
+  producerId: bigint;
+  producerEpoch: number;
+  lastSequence: number;
+  lastTimestamp: bigint;
+  coordinatorEpoch: number;
+  currentTxnStartOffset: bigint;
+}
+
+/** Producers that the leaders of these partitions know. Partitions without a leader are left out. */
+export async function activeProducers(
+  kafka: KafkaClient,
+  target: MetadataTopic,
+  partitions = target.partitions.map(p => p.partitionIndex),
+): Promise<{ partition: number; producers: ActiveProducer[] }[]> {
+  type Answer = { partitionIndex: number; errorCode: number; activeProducers: ActiveProducer[] };
+  const operation = `reading producers of ${target.name}`;
+  const answers = await askLeaders<Place, Answer>(
+    kafka,
+    partitions.map(partition => ({ topic: target, partition })),
+    async (node, places) => {
+      const { topics: found } = await kafka.call<{ topics: { partitions: Answer[] }[] }>(
+        'DescribeProducers',
+        [[{ name: target.name, partitionIndexes: places.map(p => p.partition) }]],
+        { node, operation, partial: true },
       );
-      for (const t of response.topics)
-        for (const p of t.partitions) result.set(key(t.name, p.partitionIndex), p);
-    }),
+      return found.flatMap(t =>
+        t.partitions.map(p => [key(target.name, p.partitionIndex), p] as [string, Answer]),
+      );
+    },
   );
-  return result;
+  return [...answers.values()]
+    .sort((a, b) => a.partitionIndex - b.partitionIndex)
+    .map(p => {
+      check(p.errorCode, null, operation);
+      return { partition: p.partitionIndex, producers: p.activeProducers };
+    });
 }
 
 export async function bounds(
@@ -275,52 +343,68 @@ export interface GroupOffset {
   metadata: string | null;
 }
 
-/** Committed offsets of classic, consumer and streams groups. */
+interface FetchedOffsets {
+  groupId: string;
+  errorCode: number;
+  topics: {
+    name: string;
+    partitions: {
+      partitionIndex: number;
+      committedOffset: bigint;
+      committedLeaderEpoch: number;
+      metadata: string | null;
+    }[];
+  }[];
+}
+
+/**
+ * Committed offsets of classic, consumer and streams groups. A group whose coordinator is just
+ * moving is asked for again: "no offsets" has to mean that there are none.
+ */
 export async function groupOffsets(
   kafka: KafkaClient,
   groups: string[],
 ): Promise<Map<string, GroupOffset[]>> {
+  const operation = 'reading committed offsets';
   const result = new Map<string, GroupOffset[]>(groups.map(g => [g, []]));
-  const byNode = await kafka.coordinators('GROUP', groups);
-  await Promise.all(
-    [...byNode].map(async ([node, members]) => {
-      const response = await kafka.call<{
-        groups: {
-          groupId: string;
-          errorCode: number;
-          topics: {
-            name: string;
-            partitions: {
-              partitionIndex: number;
-              committedOffset: bigint;
-              committedLeaderEpoch: number;
-              metadata: string | null;
-            }[];
-          }[];
-        }[];
-      }>(
-        'OffsetFetch',
-        [members.map(groupId => ({ groupId, memberId: null, memberEpoch: -1, topics: null })), true],
-        { node, operation: 'reading committed offsets', partial: true },
-      );
-      for (const group of response.groups) {
-        result.set(
-          group.groupId,
-          group.topics.flatMap(t =>
-            t.partitions
-              .filter(p => p.committedOffset >= 0n)
-              .map(p => ({
-                topic: t.name,
-                partition: p.partitionIndex,
-                offset: p.committedOffset,
-                leaderEpoch: p.committedLeaderEpoch,
-                metadata: p.metadata,
-              })),
-          ),
-        );
+  let open = groups;
+  for (let attempt = 0; open.length > 0; attempt++) {
+    const byNode = await kafka.coordinators('GROUP', open);
+    const answers = await Promise.all(
+      [...byNode].map(([node, members]) =>
+        kafka.call<{ groups: FetchedOffsets[] }>(
+          'OffsetFetch',
+          [members.map(groupId => ({ groupId, memberId: null, memberEpoch: -1, topics: null })), true],
+          { node, operation, partial: true },
+        ),
+      ),
+    );
+    open = [];
+    for (const group of answers.flatMap(a => a.groups)) {
+      if (COORDINATOR_MOVED.has(group.errorCode) && attempt < PAUSES.length) {
+        open.push(group.groupId);
+        continue;
       }
-    }),
-  );
+      if (group.errorCode !== GROUP_ID_NOT_FOUND) {
+        check(group.errorCode, null, `${operation} of ${group.groupId}`);
+      }
+      result.set(
+        group.groupId,
+        group.topics.flatMap(t =>
+          t.partitions
+            .filter(p => p.committedOffset >= 0n)
+            .map(p => ({
+              topic: t.name,
+              partition: p.partitionIndex,
+              offset: p.committedOffset,
+              leaderEpoch: p.committedLeaderEpoch,
+              metadata: p.metadata,
+            })),
+        ),
+      );
+    }
+    if (open.length > 0) await pause(PAUSES[attempt]!);
+  }
   return result;
 }
 

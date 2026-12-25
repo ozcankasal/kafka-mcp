@@ -2,7 +2,16 @@ import { z } from 'zod';
 import type { KafkaClient } from '../kafka/client.ts';
 import { writeTxnMarkersV1 } from '../kafka/codecs/admin.ts';
 import { missing, on, paginate, precondition, read, until, write } from './define.ts';
-import { count, page, partitionId, pickPartitions, topic, topicName } from './shared.ts';
+import {
+  activeProducers,
+  check,
+  count,
+  page,
+  partitionId,
+  pickPartitions,
+  topic,
+  topicName,
+} from './shared.ts';
 
 const transactionalId = z.string().min(1).max(249);
 const time = (ms: bigint) => (ms > 0n ? new Date(Number(ms)).toISOString() : null);
@@ -78,13 +87,14 @@ async function describe(kafka: KafkaClient, id: string): Promise<TransactionStat
     'DescribeTransactions',
     [[id]],
     {
-      node: await kafka.coordinator('TRANSACTION', id),
+      node: kafka.coordinatorOf('TRANSACTION', id),
       operation: `describing transaction ${id}`,
       partial: true,
     },
   );
   const found = response.transactionStates[0];
   if (!found || found.errorCode === 105) throw missing('Transactional id', id, 'kafka_list_transactions');
+  check(found.errorCode, null, `describing transaction ${id}`);
   return found;
 }
 
@@ -116,41 +126,9 @@ export const describeTransactions = read({
   }),
 });
 
-interface ActiveProducer {
-  producerId: bigint;
-  producerEpoch: number;
-  lastSequence: number;
-  lastTimestamp: bigint;
-  coordinatorEpoch: number;
-  currentTxnStartOffset: bigint;
-}
-
 async function producers(kafka: KafkaClient, name: string, wanted: number[] | undefined) {
   const target = await topic(kafka, name);
-  const partitions = pickPartitions(target, wanted);
-  const byLeader = Map.groupBy(
-    partitions,
-    p => target.partitions.find(x => x.partitionIndex === p)!.leaderId,
-  );
-  const responses = await Promise.all(
-    [...byLeader]
-      .filter(([node]) => node >= 0)
-      .map(([node, list]) =>
-        kafka.call<{
-          topics: { partitions: { partitionIndex: number; activeProducers: ActiveProducer[] }[] }[];
-        }>('DescribeProducers', [[{ name, partitionIndexes: list }]], {
-          node,
-          operation: `reading producers of ${name}`,
-          partial: true,
-        }),
-      ),
-  );
-  return {
-    target,
-    partitions: responses
-      .flatMap(r => r.topics.flatMap(t => t.partitions))
-      .sort((a, b) => a.partitionIndex - b.partitionIndex),
-  };
+  return { target, partitions: await activeProducers(kafka, target, pickPartitions(target, wanted)) };
 }
 
 export const describeProducers = read({
@@ -166,8 +144,8 @@ export const describeProducers = read({
   run: async ({ kafka }, input) => ({
     topic: input.topic,
     partitions: (await producers(kafka, input.topic, input.partitions)).partitions.map(p => ({
-      partition: p.partitionIndex,
-      producers: p.activeProducers.map(a => ({
+      partition: p.partition,
+      producers: p.producers.map(a => ({
         producer_id: a.producerId,
         epoch: a.producerEpoch,
         last_sequence: a.lastSequence,
@@ -218,9 +196,8 @@ export const abortTransaction = write({
     };
   },
   apply: async ({ kafka, writer }, input) => {
-    const node = await writer.coordinator('TRANSACTION', input.id);
     await writer.call('InitProducerId', [input.id, 60_000, -1n, -1], {
-      node,
+      node: writer.coordinatorOf('TRANSACTION', input.id),
       operation: `fencing ${input.id}`,
     });
     const done = await until(async () =>
@@ -252,7 +229,7 @@ export const abortHangingTransaction = write({
   needs: input => [on('transactions.abort', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     const { target, partitions } = await producers(kafka, input.topic, [input.partition]);
-    const producer = partitions[0]?.activeProducers.find(p => String(p.producerId) === input.producer_id);
+    const producer = partitions[0]?.producers.find(p => String(p.producerId) === input.producer_id);
     precondition(
       producer && producer.currentTxnStartOffset >= 0n,
       `Producer ${input.producer_id} has no open transaction in ${input.topic}/${input.partition}.`,
@@ -276,28 +253,32 @@ export const abortHangingTransaction = write({
         validated_by: 'gateway' as const,
       },
       binds: { topicId: target.topicId, producer: [producer.producerEpoch, producer.currentTxnStartOffset] },
-      state: { producer, node: target.partitions.find(p => p.partitionIndex === input.partition)!.leaderId },
+      state: producer,
     };
   },
-  apply: async ({ kafka, writer }, input, { state }) => {
+  apply: async ({ kafka, writer }, input, { state: producer }) => {
+    const leader = async () => {
+      const { partitions } = await topic(writer, input.topic);
+      return partitions.find(p => p.partitionIndex === input.partition)!.leaderId;
+    };
     await writer.call(
       writeTxnMarkersV1,
       [
         [
           {
-            producerId: state.producer.producerId,
-            producerEpoch: state.producer.producerEpoch,
+            producerId: producer.producerId,
+            producerEpoch: producer.producerEpoch,
             commit: false,
             topics: [{ name: input.topic, partitionIndexes: [input.partition] }],
-            coordinatorEpoch: Math.max(state.producer.coordinatorEpoch, 0),
+            coordinatorEpoch: Math.max(producer.coordinatorEpoch, 0),
           },
         ],
       ],
-      { node: state.node, operation: `aborting the transaction in ${input.topic}` },
+      { node: leader, operation: `aborting the transaction in ${input.topic}` },
     );
     const done = await until(async () => {
       const { partitions } = await producers(kafka, input.topic, [input.partition]);
-      const now = partitions[0]?.activeProducers.find(p => p.producerId === state.producer.producerId);
+      const now = partitions[0]?.producers.find(p => p.producerId === producer.producerId);
       return !now || now.currentTxnStartOffset < 0n;
     });
     return {

@@ -40,6 +40,11 @@ export function errorMessage(code: number, detail?: string | null): string {
   return table[errorName(code)]?.message ?? `The broker returned error code ${code}.`;
 }
 
+/** Whether Kafka says that the same request may work a moment later. */
+export function mayPass(code: number): boolean {
+  return table[errorName(code)]?.canRetry ?? false;
+}
+
 /** Names of the broker errors contained in an error thrown by the client. */
 export function brokerErrorIds(error: unknown): string[] {
   if (!(error instanceof ResponseError)) return [];
@@ -95,6 +100,7 @@ export function toGatewayError(error: unknown, operation: string): GatewayError 
     const hint = HINTS[first.id];
     return new GatewayError('kafka_error', `Kafka refused ${operation}: ${first.message} (${first.id})`, {
       cause: error,
+      retryable: problems.every(p => table[p.id]?.canRetry),
       details: { broker_errors: [...new Set(problems.map(p => p.id))] },
       ...(hint ? { next: { hint } } : {}),
     });

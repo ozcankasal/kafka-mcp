@@ -17,6 +17,7 @@ export default defineConfig({
       }),
       // Changes the cluster itself, so it runs alone.
       project('disruptive', ['test/disruptive/**/*.test.ts'], {
+        fileParallelism: false,
         testTimeout: 90_000,
         setupFiles: ['test/support/record-calls.ts'],
       }),

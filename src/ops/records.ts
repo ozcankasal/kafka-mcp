@@ -24,6 +24,7 @@ import {
   groupOffsets,
   groupsUsing,
   key,
+  LEADER_MOVED,
   listOffsets,
   partitionId,
   pickPartitions,
@@ -287,7 +288,7 @@ export function* committedRecords(
 /** Reads several partitions forward and merges them by time. Holds no group and commits nothing. */
 class Scanner {
   readonly #kafka: KafkaClient;
-  readonly #topic: MetadataTopic;
+  #topic: MetadataTopic;
   /** The next offset to hand out. */
   readonly #position: Map<number, bigint>;
   /** The next offset to fetch. */
@@ -343,7 +344,8 @@ class Scanner {
     }
   }
 
-  async #fetch(wanted: [partition: number, offset: bigint][]): Promise<void> {
+  async #fetch(wanted: [partition: number, offset: bigint][], attempt = 0): Promise<void> {
+    const moved: typeof wanted = [];
     const byLeader = Map.groupBy(
       wanted,
       ([p]) => this.#topic.partitions.find(x => x.partitionIndex === p)?.leaderId ?? -1,
@@ -387,6 +389,10 @@ class Scanner {
         );
         for (const [partition, from] of list) {
           const found = answered.get(partition);
+          if (LEADER_MOVED.has(found?.errorCode ?? 0) && attempt < 4) {
+            moved.push([partition, from]);
+            continue;
+          }
           check(found?.errorCode ?? 0, null, `reading ${this.#topic.name}/${partition}`);
           const end = this.#end(partition);
           const last = found?.records?.at(-1);
@@ -400,6 +406,10 @@ class Scanner {
         }
       }),
     );
+    if (moved.length === 0) return;
+    await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt));
+    this.#topic = await topic(this.#kafka, this.#topic.name);
+    await this.#fetch(moved, attempt + 1);
   }
 }
 
@@ -484,13 +494,10 @@ export const produceRecords = write({
       state: { topicId: target.topicId, records } satisfies Prepared as Prepared,
     };
   },
-  apply: async ({ kafka, writer }, input, { state }) => {
+  apply: async ({ writer }, input, { state }) => {
     const written = input.atomic
       ? await produceAtomically(writer, input.topic, state.records)
-      : await produce(writer, await topic(kafka, input.topic), state.records, {
-          producerId: -1n,
-          producerEpoch: -1,
-        });
+      : await produce(writer, input.topic, state.records, await idempotent(writer));
     return {
       status: 'verified',
       summary: `Kafka stored ${count(state.records.length, 'record')} in ${input.topic} on all in-sync replicas.`,
@@ -499,52 +506,94 @@ export const produceRecords = write({
   },
 });
 
+interface Producer {
+  producerId: bigint;
+  producerEpoch: number;
+  transactionalId?: string;
+}
+
+/** A producer without a transaction. Kafka recognises a batch that it sends again. */
+const idempotent = (writer: KafkaClient): Promise<Producer> =>
+  writer.call<Producer>('InitProducerId', [null, 0, -1n, -1], { operation: 'preparing to write' });
+
+const REQUEST_TIMED_OUT = 7;
+
+/**
+ * Writes one batch to each partition. A batch whose leader moved or did not answer in time
+ * is sent again to the current one. The producer makes sure that it is stored once.
+ */
 async function produce(
   writer: KafkaClient,
-  target: MetadataTopic,
+  topicName: string,
   records: Prepared['records'],
-  options: { producerId: bigint; producerEpoch: number; transactionalId?: string },
+  { producerId, producerEpoch, transactionalId }: Producer,
 ): Promise<{ partition: number; base_offset: bigint; records: number }[]> {
-  const byLeader = Map.groupBy(
-    records,
-    r => target.partitions.find(p => p.partitionIndex === r.partition)?.leaderId ?? -1,
-  );
+  const operation = `writing to ${topicName}`;
   const written: { partition: number; base_offset: bigint; records: number }[] = [];
-  for (const [node, list] of byLeader) {
-    const response = await writer.call<{
-      responses: {
-        partitionResponses: {
-          index: number;
-          errorCode: number;
-          errorMessage: string | null;
-          baseOffset: bigint;
-        }[];
-      }[];
-    }>(
-      'Produce',
-      [
-        -1,
-        15_000,
-        list.map(r => ({ topic: target.name, ...r, timestamp: BigInt(Date.now()) })),
-        { compression: 'none', ...options },
-      ],
-      { node, operation: `writing to ${target.name}` },
+  let open = records;
+  let problem: unknown;
+  for (let attempt = 0; open.length > 0 && attempt < 5; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt));
+    const target = await topic(writer, topicName);
+    const byLeader = Map.groupBy(
+      open,
+      r => target.partitions.find(p => p.partitionIndex === r.partition)?.leaderId ?? -1,
     );
-    for (const p of response.responses.flatMap(r => r.partitionResponses)) {
-      check(p.errorCode, p.errorMessage, `writing to ${target.name}/${p.index}`);
-      written.push({
-        partition: p.index,
-        base_offset: p.baseOffset,
-        records: list.filter(r => r.partition === p.index).length,
-      });
+    open = byLeader.get(-1) ?? [];
+    byLeader.delete(-1);
+    for (const [node, list] of byLeader) {
+      let answers: { index: number; errorCode: number; errorMessage: string | null; baseOffset: bigint }[];
+      try {
+        const response = await writer.call<{ responses: { partitionResponses: typeof answers }[] }>(
+          'Produce',
+          [
+            -1,
+            15_000,
+            list.map(r => ({ topic: topicName, ...r, timestamp: BigInt(Date.now()) })),
+            {
+              compression: 'none',
+              producerId,
+              producerEpoch,
+              ...(transactionalId ? { transactionalId } : {}),
+            },
+          ],
+          { node, operation, partial: true, repeatable: true },
+        );
+        answers = response.responses.flatMap(r => r.partitionResponses);
+      } catch (error) {
+        if (!(error instanceof GatewayError && error.code === 'kafka_unavailable')) throw error;
+        problem = error;
+        open.push(...list);
+        continue;
+      }
+      for (const { index, errorCode, errorMessage, baseOffset } of answers) {
+        const batch = list.filter(r => r.partition === index);
+        if (LEADER_MOVED.has(errorCode) || errorCode === REQUEST_TIMED_OUT) open.push(...batch);
+        else {
+          check(errorCode, errorMessage, `${operation}/${index}`);
+          written.push({ partition: index, base_offset: baseOffset, records: batch.length });
+        }
+      }
     }
+  }
+  if (open.length > 0) {
+    const partitions = [...new Set(open.map(r => r.partition))].sort((a, b) => a - b);
+    throw new GatewayError(
+      'outcome_unknown',
+      `The leader of ${count(partitions.length, 'partition')} of ${topicName} did not confirm the records. They may or may not have been written.`,
+      {
+        cause: problem,
+        details: { unconfirmed_partitions: partitions, written },
+        next: { hint: 'Read the end of these partitions before trying again.' },
+      },
+    );
   }
   return written.sort((a, b) => a.partition - b.partition);
 }
 
 async function produceAtomically(writer: KafkaClient, topicName: string, records: Prepared['records']) {
   const transactionalId = `kafka-mcp-${randomBytes(9).toString('hex')}`;
-  const node = await writer.coordinator('TRANSACTION', transactionalId);
+  const node = writer.coordinatorOf('TRANSACTION', transactionalId);
   const { producerId, producerEpoch } = await writer.call<{ producerId: bigint; producerEpoch: number }>(
     'InitProducerId',
     [transactionalId, 30_000, -1n, -1],
@@ -555,7 +604,6 @@ async function produceAtomically(writer: KafkaClient, topicName: string, records
       node,
       operation: commit ? 'committing the transaction' : 'aborting the transaction',
     });
-  const target = await topic(writer, topicName);
   const partitions = [...new Set(records.map(r => r.partition))];
   let written: Awaited<ReturnType<typeof produce>>;
   try {
@@ -574,7 +622,7 @@ async function produceAtomically(writer: KafkaClient, topicName: string, records
       ],
       { node, operation: 'adding partitions to the transaction' },
     );
-    written = await produce(writer, target, records, { producerId, producerEpoch, transactionalId });
+    written = await produce(writer, topicName, records, { producerId, producerEpoch, transactionalId });
   } catch (error) {
     // Nothing is visible yet. If this fails too, the coordinator aborts after 30 seconds.
     await end(false).catch(() => {});
@@ -649,17 +697,14 @@ async function takeShared(
   const writer = context.openWriter();
   const limit = Math.min(input.limit, context.maxRecords);
   const memberId = randomBytes(16).toString('base64url');
-  let coordinator: number | undefined;
-  const heartbeat = async (epoch: number) => {
-    coordinator ??= await writer.coordinator('GROUP', input.group);
-    return await writer.call<{
+  const heartbeat = (epoch: number) =>
+    writer.call<{
       memberEpoch: number;
       assignment: { topicPartitions: { topicId: string; partitions: number[] }[] } | null;
     }>('ShareGroupHeartbeat', [input.group, memberId, epoch, null, epoch === 0 ? [input.topic] : null], {
-      node: coordinator,
+      node: writer.coordinatorOf('GROUP', input.group),
       operation: `joining share group ${input.group}`,
     });
-  };
   const masker = maskerFor(context, input.topic);
   const taken: ReturnType<typeof visibleRecord>[] = [];
   try {

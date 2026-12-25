@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import type { PlanChange } from '../core/changes.ts';
 import type { KafkaClient, MetadataTopic } from '../kafka/client.ts';
+import { errorMessage } from '../kafka/protocol-errors.ts';
 import { GatewayError, on, paginate, precondition, read, until, write } from './define.ts';
 import {
+  activeProducers,
+  askLeaders,
   bounds,
   check,
   configs,
@@ -198,50 +201,57 @@ export const getOffsets = read({
           // -1 means there is no such record, for example nothing newer than the given time.
           offset: found.errorCode === 0 && found.offset >= 0n ? found.offset : null,
           time: found.timestamp > 0n ? new Date(Number(found.timestamp)).toISOString() : null,
-          ...(found.errorCode ? { error: 'The partition has no leader.' } : {}),
+          ...(found.errorCode
+            ? { error: found.errorCode === 5 ? NO_LEADER : errorMessage(found.errorCode) }
+            : {}),
         };
       }),
     };
   },
 });
 
+const NO_LEADER = 'The partition has no leader.';
+
 async function epochEnds(kafka: KafkaClient, target: MetadataTopic, partitions: number[], epoch: number) {
-  const byLeader = Map.groupBy(
-    partitions,
-    p => target.partitions.find(x => x.partitionIndex === p)!.leaderId,
-  );
-  const results = await Promise.all(
-    [...byLeader].map(([node, list]) =>
-      kafka.call<{
-        topics: {
-          partitions: { partition: number; errorCode: number; leaderEpoch: number; endOffset: bigint }[];
-        }[];
-      }>(
+  type End = { partition: number; errorCode: number; leaderEpoch: number; endOffset: bigint };
+  const operation = `reading leader epochs of ${target.name}`;
+  const ends = await askLeaders(
+    kafka,
+    partitions.map(partition => ({ topic: target, partition })),
+    async (node, places) => {
+      const { topics: found } = await kafka.call<{ topics: { partitions: End[] }[] }>(
         'OffsetForLeaderEpoch',
         [
           -1,
           [
             {
               name: target.name,
-              partitions: list.map(p => ({ partitionIndex: p, currentLeaderEpoch: -1, leaderEpoch: epoch })),
+              partitions: places.map(p => ({
+                partitionIndex: p.partition,
+                currentLeaderEpoch: -1,
+                leaderEpoch: epoch,
+              })),
             },
           ],
         ],
-        { node, operation: 'reading leader epochs', partial: true },
-      ),
-    ),
+        { node, operation, partial: true },
+      );
+      return found.flatMap(t => t.partitions.map(p => [key(target.name, p.partition), p] as [string, End]));
+    },
   );
   return {
     topic: target.name,
     leader_epoch: epoch,
-    partitions: results
-      .flatMap(r => r.topics.flatMap(t => t.partitions))
-      .sort((a, b) => a.partition - b.partition)
-      .map(p => ({
-        partition: p.partition,
-        epoch: p.leaderEpoch,
-        end_offset: p.endOffset < 0n ? null : p.endOffset,
-      })),
+    partitions: partitions.map(partition => {
+      const end = ends.get(key(target.name, partition));
+      check(end?.errorCode ?? 0, null, operation);
+      return {
+        partition,
+        epoch: end?.leaderEpoch ?? null,
+        end_offset: end && end.endOffset >= 0n ? end.endOffset : null,
+        ...(end ? {} : { error: NO_LEADER }),
+      };
+    }),
   };
 }
 
@@ -587,30 +597,7 @@ export const deleteTopic = write({
 });
 
 async function recentProducers(kafka: KafkaClient, target: MetadataTopic): Promise<number> {
-  const byLeader = Map.groupBy(
-    target.partitions.filter(p => p.leaderId >= 0),
-    p => p.leaderId,
-  );
   const since = BigInt(Date.now() - 600_000);
-  const producers = new Set<bigint>();
-  await Promise.all(
-    [...byLeader].map(async ([node, partitions]) => {
-      const response = await kafka.call<{
-        topics: { partitions: { activeProducers: { producerId: bigint; lastTimestamp: bigint }[] }[] }[];
-      }>(
-        'DescribeProducers',
-        [[{ name: target.name, partitionIndexes: partitions.map(p => p.partitionIndex) }]],
-        {
-          node,
-          operation: `reading producers of ${target.name}`,
-          partial: true,
-        },
-      );
-      for (const p of response.topics.flatMap(t => t.partitions)) {
-        for (const producer of p.activeProducers)
-          if (producer.lastTimestamp > since) producers.add(producer.producerId);
-      }
-    }),
-  );
-  return producers.size;
+  const found = (await activeProducers(kafka, target)).flatMap(p => p.producers);
+  return new Set(found.filter(p => p.lastTimestamp > since).map(p => p.producerId)).size;
 }

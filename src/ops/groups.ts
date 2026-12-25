@@ -80,7 +80,11 @@ const assigned = (a: Assigned) =>
 
 /** Each group type has its own describe API, and the wrong one reports the group as dead. */
 async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupView> {
-  const options = { node: group.coordinator, operation: `describing group ${group.group}`, partial: true };
+  const options = {
+    node: kafka.coordinatorOf('GROUP', group.group),
+    operation: `describing group ${group.group}`,
+    partial: true,
+  };
   if (group.type === 'classic') {
     const { groups } = await kafka.call<{
       groups: {
@@ -203,7 +207,7 @@ async function sharePositions(kafka: KafkaClient, group: GroupListing): Promise<
       }[];
     }[];
   }>('DescribeShareGroupOffsets', [[{ groupId: group.group, topics: null }]], {
-    node: group.coordinator,
+    node: kafka.coordinatorOf('GROUP', group.group),
     operation: `reading offsets of ${group.group}`,
     partial: true,
   });
@@ -276,7 +280,17 @@ function diagnose(view: GroupView, list: Position[]): string[] {
 }
 
 async function findGroup(kafka: KafkaClient, name: string): Promise<GroupListing> {
-  const found = (await listGroups(kafka)).find(g => g.group === name);
+  const listed = async () => (await listGroups(kafka)).find(g => g.group === name);
+  let found = await listed();
+  if (!found) {
+    // No broker lists a group that is just moving. Its coordinator answers once it has loaded it.
+    await kafka.call('DescribeGroups', [[name], false], {
+      node: kafka.coordinatorOf('GROUP', name),
+      operation: `finding group ${name}`,
+      partial: true,
+    });
+    found = await listed();
+  }
   if (!found) throw missing('Group', name, 'kafka_list_groups');
   return found;
 }
@@ -340,8 +354,7 @@ export const describeGroups = read({
     return {
       groups: await Promise.all(
         [...new Set(input.groups)].map(async name => {
-          const group = listed.get(name);
-          if (!group) throw missing('Group', name, 'kafka_list_groups');
+          const group = listed.get(name) ?? (await findGroup(kafka, name));
           const [view, list] = await Promise.all([describe(kafka, group), positions(kafka, group)]);
           const seen = (t: { topic: string }) => can('topics.read', 'topic', t.topic);
           const names = (topics: string[]) => topics.filter(t => can('topics.read', 'topic', t));
@@ -537,7 +550,7 @@ export const alterGroupOffsets = write({
             },
           ],
         ],
-        { node: group.coordinator, operation: `resetting ${input.group}` },
+        { node: writer.coordinatorOf('GROUP', input.group), operation: `resetting ${input.group}` },
       );
       check(response.errorCode, response.errorMessage, `resetting ${input.group}`);
     } else {
@@ -560,7 +573,7 @@ export const alterGroupOffsets = write({
             },
           ],
         ],
-        { node: group.coordinator, operation: `resetting ${input.group}` },
+        { node: writer.coordinatorOf('GROUP', input.group), operation: `resetting ${input.group}` },
       );
     }
     const done = await until(async () => {
@@ -624,7 +637,10 @@ export const deleteGroupOffsets = write({
   },
   apply: async ({ kafka, writer }, input, { state }) => {
     const { group, partitions } = state;
-    const options = { node: group.coordinator, operation: `deleting offsets of ${input.group}` };
+    const options = {
+      node: writer.coordinatorOf('GROUP', input.group),
+      operation: `deleting offsets of ${input.group}`,
+    };
     if (group.type === 'share') {
       await writer.call('DeleteShareGroupOffsets', [input.group, [input.topic]], options);
     } else {
@@ -701,7 +717,11 @@ export const removeGroupMembers = write({
   },
   apply: async ({ kafka, writer }, input, { state }) => {
     const { group, members } = state;
-    const response = await writer.call<{ members: { memberId: string; errorCode: number }[] }>(
+    const operation = `removing members of ${input.group}`;
+    const response = await writer.call<{
+      errorCode: number;
+      members: { memberId: string; errorCode: number }[];
+    }>(
       'LeaveGroup',
       [
         input.group,
@@ -711,8 +731,9 @@ export const removeGroupMembers = write({
           reason: 'Removed by an administrator',
         })),
       ],
-      { node: group.coordinator, operation: `removing members of ${input.group}`, partial: true },
+      { node: writer.coordinatorOf('GROUP', input.group), operation, partial: true },
     );
+    check(response.errorCode, null, operation);
     const failed = response.members.filter(m => m.errorCode !== 0);
     if (failed.length) {
       throw new GatewayError(
@@ -765,9 +786,9 @@ export const deleteGroup = write({
       state: group,
     };
   },
-  apply: async ({ kafka, writer }, input, { state }) => {
+  apply: async ({ kafka, writer }, input) => {
     await writer.call('DeleteGroups', [[input.group]], {
-      node: state.coordinator,
+      node: writer.coordinatorOf('GROUP', input.group),
       operation: `deleting group ${input.group}`,
     });
     const done = await until(async () => (await listGroups(kafka)).every(g => g.group !== input.group));
