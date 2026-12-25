@@ -1,3 +1,4 @@
+import { channel } from 'node:diagnostics_channel';
 import { readFileSync } from 'node:fs';
 import {
   type API,
@@ -68,6 +69,9 @@ const REQUEST_TIMEOUT = 15_000;
 const CONNECT_TIMEOUT = 5_000;
 const MAX_ATTEMPTS = 4;
 
+/** Announces every protocol call, for tracing and for the coverage check of the tests. */
+export const kafkaCalls = channel('kafka-mcp:kafka-call');
+
 /**
  * One authenticated connection pool to one cluster under one Kafka identity.
  *
@@ -129,6 +133,9 @@ export class KafkaClient {
         const connection = await this.#connect(options.node, attempt);
         const resolved = typeof api === 'string' ? await this.#resolve(api) : api;
         sent = true;
+        if (kafkaCalls.hasSubscribers) {
+          kafkaCalls.publish({ key: resolved.key, version: resolved.version, operation: options.operation });
+        }
         return await resolved.async(connection, ...args);
       } catch (error) {
         if (error instanceof ResponseError && options.partial && error.response) return error.response;
