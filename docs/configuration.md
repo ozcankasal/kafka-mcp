@@ -23,7 +23,7 @@ From a clone, that is `npm install && npm run build` once, and then `node dist/m
 - Secrets are never written into the file itself. Every setting that ends in `_file` names a file with the secret in it.
 - A setting that does not exist is an error, so a typo is noticed.
 
-At the first start, the gateway prints a sign-in link for the user `admin`, valid once, for 24 hours. When you lose access: stop the gateway and run `kafka-mcp invite admin`.
+Until somebody has signed in, the gateway prints a sign-in link for the user `admin` at every start, valid once, for 24 hours. Only the newest one works. When you lose access: stop the gateway and run `kafka-mcp invite admin`.
 
 ## Clusters
 

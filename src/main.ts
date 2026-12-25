@@ -78,7 +78,7 @@ async function run(command: string | undefined): Promise<void> {
 
   if (command !== 'serve') throw new Error(`Unknown command "${command}".\n\n${USAGE}`);
   const gateway = createGateway(config, log);
-  const seeded = gateway.directory.seed();
+  gateway.directory.seed();
   const built = resolve(import.meta.dirname, '../console/dist');
   const { fetch, mcp } = createApp(gateway, existsSync(built) ? built : undefined);
   const { host, port, tls } = config.server;
@@ -105,7 +105,9 @@ async function run(command: string | undefined): Promise<void> {
         url: publicUrl(config),
         clusters: config.clusters.map(c => c.id),
       });
-      if (seeded) invite(gateway, seeded.adminId, 'admin');
+      // Printed at every start until somebody used it. Otherwise a new container would lose the only way in.
+      const first = gateway.directory.unclaimed();
+      if (first) invite(gateway, first.id, first.name);
     },
   );
 

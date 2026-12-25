@@ -468,6 +468,12 @@ export class Directory {
     return { code, expiresAt };
   }
 
+  /** The first administrator, as long as nobody has ever chosen a password. */
+  unclaimed(): Principal | undefined {
+    if (this.#db.get('SELECT 1 FROM principals WHERE password_hash IS NOT NULL')) return undefined;
+    return this.principals().find(p => p.kind === 'human' && p.name === 'admin');
+  }
+
   invitee(code: string): Principal | undefined {
     const row = this.#db.get<{ principal_id: string }>(
       'SELECT principal_id FROM invites WHERE hash = ? AND used_at IS NULL AND expires_at > ?',
@@ -660,14 +666,12 @@ export class Directory {
   }
 
   /** First start: sample roles, default data protection and one administrator. */
-  seed(): { adminId: string } | undefined {
-    if (this.#db.get('SELECT 1 FROM principals')) return undefined;
-    return this.#db.transaction(() => {
+  seed(): void {
+    if (this.#db.get('SELECT 1 FROM principals')) return;
+    this.#db.transaction(() => {
       for (const role of SAMPLE_ROLES) this.saveRole(role);
       for (const rule of DEFAULT_RULES) this.saveMaskingRule(rule);
-      return {
-        adminId: this.createPrincipal({ kind: 'human', name: 'admin', roles: ['platform-admin'] }).id,
-      };
+      this.createPrincipal({ kind: 'human', name: 'admin', roles: ['platform-admin'] });
     });
   }
 }

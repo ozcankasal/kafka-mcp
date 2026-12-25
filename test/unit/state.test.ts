@@ -159,6 +159,16 @@ describe('the directory', () => {
     directory.updatePrincipal(owner.id, { disabled: true });
     expect(directory.access(bot.id)).toBeUndefined();
   });
+  it('offers the way in for the first administrator until somebody has used it', async () => {
+    const first = directory.unclaimed()!;
+    expect(first).toMatchObject({ kind: 'human', name: 'admin' });
+    const lost = directory.createInvite(first.id);
+    const { code } = directory.createInvite(directory.unclaimed()!.id);
+    await expect(directory.acceptInvite(lost.code, 'correct horse battery')).rejects.toThrow();
+    await directory.acceptInvite(code, 'correct horse battery');
+    expect(directory.unclaimed()).toBeUndefined();
+  });
+
   it('stores tokens and passwords only as hashes', async () => {
     const who = person('Deniz');
     const { token } = directory.issueToken({ principalId: who.id, name: 'x', days: 1, createdBy: who.id });
