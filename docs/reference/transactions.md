@@ -75,10 +75,10 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
       "id": "payments-exactly-once-0",
       "state": "Ongoing",
       "producer_id": 7295,
-      "producer_epoch": 36,
+      "producer_epoch": 42,
       "timeout_ms": 600000,
-      "started": "2026-12-25T18:34:19.271Z",
-      "running_ms": 278,
+      "started": "2026-12-25T18:41:24.087Z",
+      "running_ms": 336,
       "partitions": [{ "topic": "orders.dev.scratch", "partitions": [0] }]
     }
   ]
@@ -185,7 +185,7 @@ Open transactions and producers, and how to end what hangs. [All operations](REA
     "title": "Fence producer payments-exactly-once-0",
     "changes": [
       { "what": "transaction", "before": "Ongoing", "after": "aborted" },
-      { "what": "producer epoch", "before": "36", "after": "a newer one" }
+      { "what": "producer epoch", "before": "42", "after": "a newer one" }
     ],
     "losses": ["Uncommitted records in 1 partition."],
     "warnings": ["The application using this id gets a fatal error and has to restart."],

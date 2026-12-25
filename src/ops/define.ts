@@ -106,8 +106,11 @@ export interface WriteOperation<S extends z.ZodObject = z.ZodObject, State = any
   identity: 'operator' | 'admin' | 'none';
   destructive: boolean;
   idempotent: boolean;
-  /** Risky enough to need a second person, whatever a role grants. See risky_changes in the configuration. */
-  risky?: boolean | ((input: z.output<S>) => boolean);
+  /**
+   * Risky enough to need a second person, whatever a role grants. See risky_changes in the configuration.
+   * A plan that names losses always is. "losses" says so where nothing else makes the operation risky.
+   */
+  risky?: boolean | 'losses' | ((input: z.output<S>) => boolean);
   /** Emergency access never covers these. */
   noBreakGlass?: boolean;
   plan(context: ReadContext, input: z.output<S>): Promise<PlanResult<State>>;

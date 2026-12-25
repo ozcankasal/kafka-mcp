@@ -15,10 +15,12 @@ import {
   everyBroker,
   groupOffsets,
   groupsUsing,
+  inheritedConfigs,
   key,
   LATEST,
   LATEST_TIERED,
   listOffsets,
+  logDirs,
   MAX_TIMESTAMP,
   page,
   partitionId,
@@ -442,6 +444,7 @@ export const alterTopicConfigs = write({
   identity: 'operator',
   destructive: true,
   idempotent: true,
+  risky: 'losses',
   input: z.object({
     topic: topicName,
     set: settings.default({}).describe('Settings to change, for example {"retention.ms": "86400000"}.'),
@@ -474,19 +477,30 @@ export const alterTopicConfigs = write({
     check(response.responses[0].errorCode, response.responses[0].errorMessage, `changing ${input.topic}`);
     const [current = []] = await configs(kafka, [{ type: 'topic', name: input.topic }]);
     const before = new Map(current.map(c => [c.name, c]));
-    const { losses, warnings } = riskOf(input.set, before, target);
-    const expiring = await expiringRecords(context, target, input.set, before);
+    const inherited = await inheritedConfigs(kafka, target, input.reset);
+    const { losses, warnings } = await deletions(
+      context,
+      target,
+      name => before.get(name)?.value ?? undefined,
+      name => input.set[name] ?? inherited.get(name) ?? before.get(name)?.value ?? undefined,
+    );
+    for (const name of input.reset) {
+      if (DELETES.includes(name) && !inherited.has(name))
+        losses.push(`Unknown, because Kafka does not say what ${name} falls back to.`);
+    }
+    const inheritedText = (name: string) =>
+      inherited.has(name) ? `${inherited.get(name)} (cluster default)` : '(cluster default)';
     const changes: PlanChange[] = names.map(name => ({
       what: name,
       before: before.get(name)?.value ?? null,
-      after: input.set[name] ?? '(cluster default)',
+      after: input.set[name] ?? inheritedText(name),
     }));
     return {
       plan: {
         title: `Change ${count(names.length, 'setting')} of ${input.topic}`,
         changes,
-        losses: [...expiring.losses, ...losses],
-        warnings: [...expiring.warnings, ...warnings],
+        losses,
+        warnings: [...warnings, ...durability(input.set, target)],
         rollback: {
           tool: 'kafka_alter_topic_configs',
           arguments: rollback(input.topic, names, before),
@@ -496,6 +510,7 @@ export const alterTopicConfigs = write({
       binds: {
         topicId: target.topicId,
         before: names.map(n => [n, before.get(n)?.value, before.get(n)?.source]),
+        inherited: [...inherited],
       },
       state: request,
     };
@@ -529,38 +544,98 @@ function rollback(topicName: string, names: string[], before: Settings): Record<
   };
 }
 
-/** What a shorter retention.ms costs: how many records are too old by then, and who has not read them. */
+/** Settings that decide what Kafka deletes. */
+const DELETES = ['cleanup.policy', 'retention.ms', 'retention.bytes'];
+
+/** What Kafka deletes once the settings change. Compares what applies before and after, inherited values included. */
+async function deletions(
+  context: ReadContext,
+  target: MetadataTopic,
+  before: (name: string) => string | undefined,
+  after: (name: string) => string | undefined,
+): Promise<{ losses: string[]; warnings: string[] }> {
+  const losses: string[] = [];
+  const warnings: string[] = [];
+  // -1 means unlimited. Without the policy "delete" the limits do not apply at all.
+  const limit = (value: typeof before, name: string) =>
+    value('cleanup.policy')?.includes('delete') ? Number(value(name) ?? -1) : -1;
+  const shorter = (name: string) => {
+    const [now, next] = [limit(before, name), limit(after, name)];
+    return next >= 0 && (now < 0 || next < now);
+  };
+  const compacts =
+    !before('cleanup.policy')?.includes('compact') && after('cleanup.policy')?.includes('compact');
+  const leavesRemote =
+    before('remote.storage.enable') === 'true' &&
+    after('remote.storage.enable') === 'false' &&
+    after('remote.log.delete.on.disable') === 'true';
+  if (leavesRemote) losses.push('Everything that is only in remote storage.');
+  if (!compacts && !shorter('retention.ms') && !shorter('retention.bytes')) return { losses, warnings };
+
+  const online = target.partitions.filter(p => p.leaderId >= 0);
+  const offline = target.partitions.length - online.length;
+  const range = await bounds(
+    context.kafka,
+    target,
+    online.map(p => p.partitionIndex),
+  );
+  if (offline) {
+    losses.push(`Unknown for ${count(offline, 'partition')} without a leader.`);
+  } else if ([...range.values()].every(r => r.earliest === r.latest)) {
+    return { losses, warnings: ['The topic is empty, so nothing is lost now.'] };
+  }
+  if (shorter('retention.ms')) {
+    const expired = await expiringRecords(context, target, range, Number(after('retention.ms')));
+    losses.push(...expired.losses);
+    warnings.push(...expired.warnings);
+  }
+  if (shorter('retention.bytes')) {
+    const most = Number(after('retention.bytes'));
+    const beyond = await bytesBeyond(context.kafka, target, most).catch(() => undefined);
+    if (beyond === 0) warnings.push('No partition is larger than the new retention.bytes yet.');
+    else {
+      const amount =
+        beyond === undefined ? 'Records' : `Up to ${beyond.toLocaleString('en-US')} bytes of records`;
+      losses.push(`${amount} beyond the new retention.bytes. ${SOON}`);
+    }
+  }
+  if (compacts) losses.push('Compaction keeps only the newest record of every key.');
+  return { losses, warnings };
+}
+
+const SOON = 'Kafka deletes them soon, one closed log segment after the other.';
+
+/** How much the partitions hold beyond a size. */
+async function bytesBeyond(kafka: KafkaClient, target: MetadataTopic, most: number): Promise<number> {
+  const leaders = Map.groupBy(target.partitions, p => p.leaderId);
+  const sizes = await Promise.all(
+    [...leaders].map(async ([node, partitions]) => {
+      const wanted = [{ name: target.name, partitions: partitions.map(p => p.partitionIndex) }];
+      return (await logDirs(kafka, node, wanted)).flatMap(d => d.replicas.filter(r => !r.future));
+    }),
+  );
+  return sizes.flat().reduce((n, r) => n + Math.max(0, Number(r.size) - most), 0);
+}
+
+/** Records older than a new retention, and the groups that still have to read them. */
 async function expiringRecords(
   { kafka, can }: ReadContext,
   target: MetadataTopic,
-  set: Record<string, string>,
-  before: Settings,
+  range: Awaited<ReturnType<typeof bounds>>,
+  retention: number,
 ): Promise<{ losses: string[]; warnings: string[] }> {
-  const next = Number(set['retention.ms']);
-  const now = Number(before.get('retention.ms')?.value);
-  const policy = set['cleanup.policy'] ?? before.get('cleanup.policy')?.value ?? 'delete';
-  if (
-    set['retention.ms'] === undefined ||
-    next < 0 ||
-    (now >= 0 && next >= now) ||
-    !policy.includes('delete')
-  )
-    return { losses: [], warnings: [] };
-  const online = target.partitions.filter(p => p.leaderId >= 0).map(p => p.partitionIndex);
-  const at = BigInt(Date.now() - next);
-  const [range, kept, using] = await Promise.all([
-    bounds(kafka, target, online),
+  const at = BigInt(Date.now() - retention);
+  const [kept, using] = await Promise.all([
     listOffsets(
       kafka,
-      online.map(partition => ({ topic: target, partition, at })),
+      [...range.keys()].map(partition => ({ topic: target, partition, at })),
     ),
     groupsUsing(kafka, target.name),
   ]);
   const cut = new Map<number, bigint>();
   let old = 0n;
   let all = 0n;
-  for (const p of online) {
-    const { earliest, latest } = range.get(p)!;
+  for (const [p, { earliest, latest }] of range) {
     const first = kept.get(key(target.name, p))!.offset;
     const until = first < 0n ? latest : first;
     cut.set(p, until);
@@ -569,7 +644,7 @@ async function expiringRecords(
   }
   if (old === 0n) return { losses: [], warnings: ['No record is older than the new retention.ms yet.'] };
   const losses = [
-    `About ${count(old, 'record')} of ${all.toLocaleString('en-US')}: they are older than the new retention.ms. Kafka deletes them soon, one closed log segment after the other.`,
+    `About ${count(old, 'record')} of ${all.toLocaleString('en-US')}: they are older than the new retention.ms. ${SOON}`,
   ];
   const warnings: string[] = [];
   const positions = await groupOffsets(kafka, using.groups);
@@ -596,25 +671,8 @@ async function expiringRecords(
   return { losses, warnings };
 }
 
-function riskOf(set: Record<string, string>, before: Settings, target: MetadataTopic) {
-  const losses: string[] = [];
+function durability(set: Record<string, string>, target: MetadataTopic): string[] {
   const warnings: string[] = [];
-  for (const name of ['retention.bytes', 'local.retention.ms', 'local.retention.bytes']) {
-    const next = Number(set[name]);
-    const now = Number(before.get(name)?.value);
-    // -1 means unlimited.
-    if (set[name] !== undefined && next >= 0 && (now < 0 || next < now)) {
-      losses.push(
-        `Records beyond the new ${name}. Kafka deletes them soon, one closed log segment after the other.`,
-      );
-    }
-  }
-  if (
-    set['cleanup.policy']?.includes('compact') &&
-    !before.get('cleanup.policy')?.value?.includes('compact')
-  ) {
-    losses.push('Compaction keeps only the newest record of every key.');
-  }
   const minimum = Number(set['min.insync.replicas']);
   const replicas = Math.min(...target.partitions.map(p => p.replicaNodes.length));
   if (minimum >= replicas) warnings.push('With this min.insync.replicas, one stopped broker blocks writes.');
@@ -622,7 +680,7 @@ function riskOf(set: Record<string, string>, before: Settings, target: MetadataT
   if (set['unclean.leader.election.enable'] === 'true') {
     warnings.push('An out-of-sync replica may become leader, which loses acknowledged records.');
   }
-  return { losses, warnings };
+  return warnings;
 }
 
 export const deleteTopic = write({

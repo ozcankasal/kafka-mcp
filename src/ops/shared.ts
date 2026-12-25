@@ -328,6 +328,72 @@ export async function settingOfTopics(
   return result;
 }
 
+/** Broker settings behind these topic settings, first match wins. The number turns the value into milliseconds. */
+const BROKER_TIMES: Record<string, [string, number][]> = {
+  'retention.ms': [
+    ['log.retention.ms', 1],
+    ['log.retention.minutes', 60_000],
+    ['log.retention.hours', 3_600_000],
+  ],
+  'segment.ms': [
+    ['log.roll.ms', 1],
+    ['log.roll.hours', 3_600_000],
+  ],
+  'segment.jitter.ms': [
+    ['log.roll.jitter.ms', 1],
+    ['log.roll.jitter.hours', 3_600_000],
+  ],
+};
+
+/** What settings of a topic fall back to once they are reset. Leaves out what Kafka does not tell. */
+export async function inheritedConfigs(
+  kafka: KafkaClient,
+  target: MetadataTopic,
+  names: string[],
+): Promise<Map<string, string>> {
+  if (!names.length) return new Map();
+  const response = await kafka.call<{
+    results: {
+      errorCode: number;
+      errorMessage: string | null;
+      configs: {
+        name: string;
+        value: string | null;
+        configSource: number;
+        synonyms: { value: string | null; source: number }[];
+      }[];
+    }[];
+  }>(
+    'DescribeConfigs',
+    [[{ resourceType: CONFIG_TYPE.topic, resourceName: target.name, configurationKeys: names }], true, false],
+    { operation: `reading the defaults of ${target.name}`, partial: true },
+  );
+  const result = response.results[0]!;
+  check(result.errorCode, result.errorMessage, `reading the defaults of ${target.name}`);
+  const isOwn = (source: number) => CONFIG_SOURCE[source] === 'topic';
+  const found = new Map<string, string>();
+  for (const { name, value, configSource, synonyms } of result.configs) {
+    // Kafka lists them in the order in which they apply.
+    const next = isOwn(configSource) ? synonyms.find(s => !isOwn(s.source))?.value : value;
+    if (next != null) found.set(name, next);
+  }
+  // Defaults that a broker keeps in another unit are missing from that list.
+  const node = target.partitions.find(p => p.leaderId >= 0)?.leaderId;
+  const times = names.filter(name => !found.has(name) && BROKER_TIMES[name]);
+  if (node === undefined || !times.length) return found;
+  const keys = times.flatMap(name => BROKER_TIMES[name]!.map(([key]) => key));
+  const [entries = []] = await configs(kafka, [{ type: 'broker', name: String(node), keys, node }]);
+  for (const name of times) {
+    for (const [key, unit] of BROKER_TIMES[name]!) {
+      const value = entries.find(e => e.name === key)?.value;
+      if (value == null || value === '') continue;
+      found.set(name, Number(value) < 0 ? '-1' : String(Number(value) * unit));
+      break;
+    }
+  }
+  return found;
+}
+
 export interface LogDir {
   path: string;
   online: boolean;

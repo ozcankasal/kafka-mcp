@@ -59,7 +59,7 @@ The MCP tool, the form in the console, the permission check, the audit entry, th
 3. **Arguments** are checked against the schema. Unknown ones are refused.
 4. **Allowed?** The operation names the permissions it needs. For an agent, its own roles and those of its person have to agree.
 5. **Read:** run it as `reader`, leave out what the caller may not see, mask, answer.
-6. **Change:** make the plan from the live cluster. When it needs approval, store the request with a hash of the arguments and of what the plan depends on (`binds`), and answer with a link.
+6. **Change:** make the plan from the live cluster. It needs approval if the role says so, if the operation is `risky`, or if the plan names `losses`. In that case store the request with a hash of the arguments and of what the plan depends on (`binds`), and answer with a link.
 7. **When the same call comes again after approval,** the plan is made once more. If `binds` still match, the approval is consumed, the intent is logged, `apply` runs as `operator` or `admin`, and the result is read back from Kafka.
 8. **Log.**
 

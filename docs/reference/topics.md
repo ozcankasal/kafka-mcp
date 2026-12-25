@@ -95,7 +95,7 @@ Find, create, change and delete topics. [All operations](README.md)
         {
           "partition": 0,
           "leader": 2,
-          "leader_epoch": 14,
+          "leader_epoch": 16,
           "replicas": [2, 3, 1],
           "in_sync": [1, 2, 3],
           "earliest": 0,
@@ -104,7 +104,7 @@ Find, create, change and delete topics. [All operations](README.md)
         {
           "partition": 1,
           "leader": 2,
-          "leader_epoch": 22,
+          "leader_epoch": 28,
           "replicas": [3, 1, 2],
           "in_sync": [1, 2, 3],
           "earliest": 0,
@@ -273,7 +273,7 @@ Find, create, change and delete topics. [All operations](README.md)
 > Keep orders.created for three days instead of a week.
 
 - **Permission for this example:** `topics.configs.alter` on `topic:orders.created`
-- **Decision:** What the role asks for: nothing, a confirmation, or the approval of a second person.
+- **Decision:** Needs the approval of a second person when records would be lost, otherwise what the role asks for.
 - **Kafka identity:** operator
 
 | Argument | Type | |

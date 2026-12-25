@@ -269,13 +269,16 @@ No arguments.
 
 ```json
 {
-  "scram_users": [
-    {
-      "user": "svc.my3bw9xzitz6a",
-      "credentials": [{ "mechanism": "SCRAM-SHA-512", "iterations": 8192 }]
-    }
-  ],
+  "scram_users": [],
   "delegation_tokens": [
+    {
+      "id": "EJf0oOnRR1aLcw0EK4WlXg",
+      "owner": "User:export.my3by0i5s222o",
+      "issued": "2026-12-25T18:34:30.800Z",
+      "expires": "2026-12-25T19:34:30.800Z",
+      "renewable_until": "2026-12-25T19:34:30.800Z",
+      "renewers": []
+    },
     {
       "id": "WfXYqguMTXyQbGstOmmUvQ",
       "owner": "User:export.my382ykxzg15b",
@@ -284,15 +287,7 @@ No arguments.
       "renewable_until": "2027-01-01T16:46:23.124Z",
       "renewers": []
     },
-    {
-      "id": "ATcuWE7YSTCof8rFgkuO6A",
-      "owner": "User:export.my385xrtfwqak",
-      "issued": "2026-12-25T16:48:42.045Z",
-      "expires": "2026-12-25T18:48:42.132Z",
-      "renewable_until": "2027-01-01T16:48:42.045Z",
-      "renewers": ["User:gateway-admin"]
-    },
-    "… and 5 more"
+    "… and 6 more"
   ]
 }
 ```

@@ -41,21 +41,21 @@ Brokers, controllers, disks, and what is wrong right now. [All operations](READM
     "… and 1 more"
   ],
   "quorum": {
-    "leader": 2,
-    "epoch": 8,
-    "high_watermark": 21957,
+    "leader": 1,
+    "epoch": 9,
+    "high_watermark": 23914,
     "voters": [
       {
         "id": 1,
         "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
         "lag": 0,
-        "last_caught_up_ms_ago": 44
+        "last_caught_up_ms_ago": 0
       },
       {
         "id": 2,
         "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
         "lag": 0,
-        "last_caught_up_ms_ago": 0
+        "last_caught_up_ms_ago": 57
       },
       "… and 1 more"
     ],
@@ -123,25 +123,25 @@ No arguments.
     ]
   },
   "disks": [
-    { "broker": 1, "path": "/var/lib/kafka/data", "online": true, "free_percent": 82 },
-    { "broker": 2, "path": "/var/lib/kafka/data", "online": true, "free_percent": 82 },
+    { "broker": 1, "path": "/var/lib/kafka/data", "online": true, "free_percent": 80 },
+    { "broker": 2, "path": "/var/lib/kafka/data", "online": true, "free_percent": 80 },
     "… and 1 more"
   ],
   "reassignments_running": 0,
   "quorum": {
-    "leader": 2,
+    "leader": 1,
     "voters": [
       {
         "id": 1,
         "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
         "lag": 0,
-        "last_caught_up_ms_ago": 48
+        "last_caught_up_ms_ago": 1
       },
       {
         "id": 2,
         "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
         "lag": 0,
-        "last_caught_up_ms_ago": 0
+        "last_caught_up_ms_ago": 60
       },
       "… and 1 more"
     ]
@@ -185,7 +185,7 @@ No arguments.
           "path": "/var/lib/kafka/data",
           "online": true,
           "disk_bytes": 41954803712,
-          "free_bytes": 34673213440,
+          "free_bytes": 33937580032,
           "partitions": 82,
           "moving_in": 0,
           "largest_topics": [

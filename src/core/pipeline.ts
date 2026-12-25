@@ -483,7 +483,8 @@ export class Pipeline {
       // Without a need of its own, the operation was only let through to look at the cluster.
       decision = decision.matched ? combine([decision, found]) : found;
     }
-    const risky = isRisky(op, input);
+    // What deletes data is risky even if the operation as a whole is not.
+    const risky = isRisky(op, input) || Boolean(planned.plan.losses?.length);
     let requires = risky ? stricter(decision.requires, cluster.risky_changes) : decision.requires;
     if (
       requires === 'approval' &&
@@ -551,6 +552,13 @@ export class Pipeline {
     } else if (requires !== 'none') {
       const inputDigest = digest({ cluster: cluster.id, input });
       change = changes.open(caller.principal.id, op.name, inputDigest);
+      if (change?.requirement === 'confirm' && requires === 'approval' && change.status !== 'executing') {
+        changes.void(
+          change.id,
+          'It became risky after it was requested, so another person has to approve it.',
+        );
+        change = undefined;
+      }
       if (!change && requires === 'confirm' && options.canConfirm) {
         this.#record(
           op.name,
@@ -751,7 +759,7 @@ export class Pipeline {
 }
 
 function isRisky(op: WriteOperation, input: Record<string, unknown>): boolean {
-  return typeof op.risky === 'function' ? op.risky(input) : (op.risky ?? false);
+  return typeof op.risky === 'function' ? op.risky(input) : op.risky === true;
 }
 
 interface Trace {

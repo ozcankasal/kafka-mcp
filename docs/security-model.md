@@ -26,11 +26,12 @@ MCP clients, the console and the assistant all go through the same steps: who is
 
 ## Approvals
 
-An agent can be talked into anything. So a risky change does not depend on what the agent says:
+An agent can be talked into anything. So a risky change does not depend on what the agent says. Some operations are always risky, such as deleting a topic. Any other becomes risky once its plan names a loss: a shorter retention needs a second person if records are old enough to go, and runs as the role allows if none are.
 
 - The plan comes from the cluster, computed by the gateway. The reason that the agent gives is shown as unverified.
 - The approval is bound to the exact arguments and to the state of the cluster that the plan was made for. Another argument, or a topic that was deleted and created again in the meantime, makes it void.
 - It works once, for the caller who asked, within an hour.
+- A change that only needed your confirmation, and would lose data by the time you repeat it, needs a second person after all.
 - Nobody approves their own request, or that of an agent they answer for.
 - A client that says "my user agreed" is believed only where a confirmation is enough. The log records it as the claim of the client, not as an approval.
 

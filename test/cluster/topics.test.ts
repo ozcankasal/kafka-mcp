@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Caller } from '../../src/core/pipeline.ts';
+import { topic as describeTopic } from '../../src/ops/shared.ts';
 import { allow, type TestGateway, testGateway, unique } from '../support/harness.ts';
 
 let gateway: TestGateway;
@@ -110,7 +111,7 @@ describe('topic life cycle', () => {
     // The topic is empty, so a shorter retention loses nothing.
     expect(changed.plan.losses ?? []).toEqual([]);
     expect(changed.plan.warnings).toEqual([
-      expect.stringContaining('No record is older'),
+      expect.stringContaining('The topic is empty'),
       expect.stringContaining('one stopped broker blocks writes'),
     ]);
     const { tool, arguments: back } = changed.plan.rollback;
@@ -356,5 +357,111 @@ describe('settings', () => {
     });
     const secret = settings.find((s: { name: string }) => s.name === 'delegation.token.secret.key');
     expect(secret).toMatchObject({ value: null, sensitive: true });
+  });
+});
+
+describe('settings that delete records', () => {
+  const HOUR = 3_600_000;
+  const YEARS = 3 * 365 * 24 * HOUR;
+  const old = unique('test.old');
+  const compacted = unique('test.compacted');
+  const waiting = unique('test.waiting');
+
+  const write = async (topic: string, age: number, records = 10) => {
+    const writer = gateway.pool.kafka(gateway.pool.clusters[0]!, 'operator');
+    const { leaderId: node } = (await describeTopic(writer, topic)).partitions[0]!;
+    const batch = Array.from({ length: records }, (_, i) => ({
+      topic,
+      partition: 0,
+      key: Buffer.from(`k${i}`),
+      value: Buffer.from('x'.repeat(100)),
+      timestamp: BigInt(Date.now() - age),
+    }));
+    await writer.call('Produce', [-1, 5_000, batch, { compression: 'none' }], {
+      node,
+      operation: 'writing old records',
+    });
+  };
+  const create = (topic: string, settings: Record<string, string>) =>
+    gateway.ok(admin, 'kafka_create_topic', { topic, partitions: 1, settings });
+  const planned = (topic: string, change: object) =>
+    gateway.ok(admin, 'kafka_alter_topic_configs', { topic, ...change, dry_run: true });
+
+  beforeAll(async () => {
+    await Promise.all([
+      create(old, { 'retention.ms': '-1' }),
+      create(compacted, { 'cleanup.policy': 'compact', 'retention.bytes': '5000', 'segment.ms': '60000' }),
+      create(waiting, { 'retention.ms': '-1' }),
+    ]);
+    await Promise.all([write(old, YEARS), write(compacted, YEARS)]);
+  });
+  afterAll(async () => {
+    for (const topic of [old, compacted, waiting])
+      await gateway.approved(admin, 'kafka_delete_topic', { topic }).catch(() => {});
+  });
+
+  it('needs a second person even when the role asks for nothing', async () => {
+    const change = { topic: old, set: { 'retention.ms': String(24 * HOUR) } };
+    const asked = await gateway.ok(admin, 'kafka_alter_topic_configs', change);
+    expect(asked).toMatchObject({ status: 'approval_required', requires: 'approval' });
+    expect(asked.plan.losses).toEqual([expect.stringMatching(/^About 10 records of 10/)]);
+    const { settings } = await gateway.ok(admin, 'kafka_describe_configs', { type: 'topic', name: old });
+    expect(settings.find((s: { name: string }) => s.name === 'retention.ms').value).toBe('-1');
+    // Keeping records longer than the oldest one loses nothing.
+    expect(await planned(old, { set: { 'retention.ms': String(2 * YEARS) } })).toMatchObject({
+      requires: 'none',
+      plan: { losses: [], warnings: [expect.stringContaining('No record is older')] },
+    });
+  });
+
+  it('counts what goes when a setting falls back to the cluster default', async () => {
+    const { plan, requires } = await planned(old, { reset: ['retention.ms'] });
+    expect(requires).toBe('approval');
+    expect(plan.changes[0]).toMatchObject({ before: '-1', after: `${7 * 24 * HOUR} (cluster default)` });
+    expect(plan.losses).toEqual([expect.stringMatching(/^About 10 records of 10/)]);
+  });
+
+  it('asks nobody when the cluster default keeps as much or more', async () => {
+    const { plan, requires } = await planned(compacted, { reset: ['retention.bytes', 'segment.ms'] });
+    expect(requires).toBe('none');
+    expect(plan.losses).toEqual([]);
+    expect(plan.changes.map((c: { after: string }) => c.after)).toEqual([
+      '-1 (cluster default)',
+      `${7 * 24 * HOUR} (cluster default)`,
+    ]);
+  });
+
+  it('counts what goes when a compacted topic starts to delete', async () => {
+    const { plan, requires } = await planned(compacted, { set: { 'cleanup.policy': 'delete' } });
+    expect(requires).toBe('approval');
+    expect(plan.losses).toEqual([expect.stringMatching(/^About 10 records of 10/)]);
+    expect((await planned(old, { set: { 'cleanup.policy': 'compact' } })).plan.losses).toEqual([
+      expect.stringContaining('Compaction keeps only the newest record'),
+    ]);
+  });
+
+  it('compares a size limit with what the partitions hold', async () => {
+    const small = await planned(old, { set: { 'retention.bytes': '100' } });
+    expect(small.requires).toBe('approval');
+    expect(small.plan.losses).toEqual([
+      expect.stringMatching(/^Up to [\d,]+ bytes of records beyond the new retention\.bytes/),
+    ]);
+    expect(await planned(old, { set: { 'retention.bytes': '1000000000' } })).toMatchObject({
+      requires: 'none',
+      plan: { losses: [], warnings: [expect.stringContaining('No partition is larger')] },
+    });
+  });
+
+  it('does not let an earlier confirmation cover a loss that came later', async () => {
+    const dev = gateway.caller('Confirming Developer', [allow(['topics.*'], ['*'], { requires: 'confirm' })]);
+    const change = { topic: waiting, set: { 'retention.ms': String(HOUR) } };
+    const first = await gateway.ok(dev, 'kafka_alter_topic_configs', change);
+    expect(first).toMatchObject({ status: 'confirmation_required', plan: { losses: [] } });
+    gateway.changes.decide(first.change_request.id, true, dev.principal.id, undefined);
+    await write(waiting, YEARS);
+    const second = await gateway.ok(dev, 'kafka_alter_topic_configs', change);
+    expect(second.status).toBe('approval_required');
+    expect(second.change_request.id).not.toBe(first.change_request.id);
+    expect(gateway.changes.get(first.change_request.id)!.status).toBe('void');
   });
 });

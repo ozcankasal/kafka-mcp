@@ -21,7 +21,7 @@
     }
   },
   "kafka_get_change_request": {
-    "id": "chg_IP64a1A1LrQR",
+    "id": "chg_KDwUsV2DOwI9",
     "status": "pending",
     "next": "Wait until somebody approves it at the link: Test Approver, admin. Then repeat the call.",
     "tool": "kafka_delete_topic",
@@ -51,8 +51,8 @@
         "Written to by 2 producers in the last 10 minutes."
       ]
     },
-    "url": "http://localhost:8700/approvals/chg_IP64a1A1LrQR",
-    "expires_at": "2026-12-25T19:34:19.364Z",
+    "url": "http://localhost:8700/approvals/chg_KDwUsV2DOwI9",
+    "expires_at": "2026-12-25T19:41:24.219Z",
     "note": null,
     "result": null
   },
@@ -76,21 +76,21 @@
       "… and 1 more"
     ],
     "quorum": {
-      "leader": 2,
-      "epoch": 8,
-      "high_watermark": 21957,
+      "leader": 1,
+      "epoch": 9,
+      "high_watermark": 23914,
       "voters": [
         {
           "id": 1,
           "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
           "lag": 0,
-          "last_caught_up_ms_ago": 44
+          "last_caught_up_ms_ago": 0
         },
         {
           "id": 2,
           "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
           "lag": 0,
-          "last_caught_up_ms_ago": 0
+          "last_caught_up_ms_ago": 57
         },
         "… and 1 more"
       ],
@@ -186,31 +186,31 @@
         "broker": 1,
         "path": "/var/lib/kafka/data",
         "online": true,
-        "free_percent": 82
+        "free_percent": 80
       },
       {
         "broker": 2,
         "path": "/var/lib/kafka/data",
         "online": true,
-        "free_percent": 82
+        "free_percent": 80
       },
       "… and 1 more"
     ],
     "reassignments_running": 0,
     "quorum": {
-      "leader": 2,
+      "leader": 1,
       "voters": [
         {
           "id": 1,
           "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
           "lag": 0,
-          "last_caught_up_ms_ago": 48
+          "last_caught_up_ms_ago": 1
         },
         {
           "id": 2,
           "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
           "lag": 0,
-          "last_caught_up_ms_ago": 0
+          "last_caught_up_ms_ago": 60
         },
         "… and 1 more"
       ]
@@ -225,7 +225,7 @@
             "path": "/var/lib/kafka/data",
             "online": true,
             "disk_bytes": 41954803712,
-            "free_bytes": 34673213440,
+            "free_bytes": 33937580032,
             "partitions": 82,
             "moving_in": 0,
             "largest_topics": [
@@ -273,7 +273,7 @@
           {
             "partition": 0,
             "leader": 2,
-            "leader_epoch": 14,
+            "leader_epoch": 16,
             "replicas": [
               2,
               3,
@@ -290,7 +290,7 @@
           {
             "partition": 1,
             "leader": 2,
-            "leader_epoch": 22,
+            "leader_epoch": 28,
             "replicas": [
               3,
               1,
@@ -618,8 +618,8 @@
         "state": "Empty",
         "lag": 413,
         "topics": [
-          "orders.shipped",
-          "orders.dev.scratch"
+          "orders.dev.scratch",
+          "orders.shipped"
         ]
       }
     ],
@@ -781,12 +781,12 @@
       "title": "Delete classic group billing-service-old",
       "changes": [
         {
-          "what": "orders.shipped/5",
+          "what": "orders.dev.scratch/2",
           "before": "0",
           "after": null
         },
         {
-          "what": "orders.shipped/0",
+          "what": "orders.dev.scratch/0",
           "before": "0",
           "after": null
         },
@@ -891,10 +891,10 @@
         "id": "payments-exactly-once-0",
         "state": "Ongoing",
         "producer_id": 7295,
-        "producer_epoch": 36,
+        "producer_epoch": 42,
         "timeout_ms": 600000,
-        "started": "2026-12-25T18:34:19.271Z",
-        "running_ms": 278,
+        "started": "2026-12-25T18:41:24.087Z",
+        "running_ms": 336,
         "partitions": [
           {
             "topic": "orders.dev.scratch",
@@ -943,7 +943,7 @@
         },
         {
           "what": "producer epoch",
-          "before": "36",
+          "before": "42",
           "after": "a newer one"
         }
       ],
@@ -1074,18 +1074,16 @@
     }
   },
   "kafka_list_credentials": {
-    "scram_users": [
-      {
-        "user": "svc.my3bw9xzitz6a",
-        "credentials": [
-          {
-            "mechanism": "SCRAM-SHA-512",
-            "iterations": 8192
-          }
-        ]
-      }
-    ],
+    "scram_users": [],
     "delegation_tokens": [
+      {
+        "id": "EJf0oOnRR1aLcw0EK4WlXg",
+        "owner": "User:export.my3by0i5s222o",
+        "issued": "2026-12-25T18:34:30.800Z",
+        "expires": "2026-12-25T19:34:30.800Z",
+        "renewable_until": "2026-12-25T19:34:30.800Z",
+        "renewers": []
+      },
       {
         "id": "WfXYqguMTXyQbGstOmmUvQ",
         "owner": "User:export.my382ykxzg15b",
@@ -1094,17 +1092,7 @@
         "renewable_until": "2027-01-01T16:46:23.124Z",
         "renewers": []
       },
-      {
-        "id": "ATcuWE7YSTCof8rFgkuO6A",
-        "owner": "User:export.my385xrtfwqak",
-        "issued": "2026-12-25T16:48:42.045Z",
-        "expires": "2026-12-25T18:48:42.132Z",
-        "renewable_until": "2027-01-01T16:48:42.045Z",
-        "renewers": [
-          "User:gateway-admin"
-        ]
-      },
-      "… and 5 more"
+      "… and 6 more"
     ]
   },
   "kafka_alter_scram_user": {
@@ -1208,10 +1196,6 @@
       "org.apache.kafka.clients.admin.KafkaAdminClient": "INFO",
       "org.apache.kafka.clients.admin.internals.AdminApiDriver": "INFO",
       "org.apache.kafka.clients.admin.internals.AdminMetadataManager": "INFO",
-      "org.apache.kafka.clients.admin.internals.AlterConsumerGroupOffsetsHandler": "INFO",
-      "org.apache.kafka.clients.admin.internals.CoordinatorStrategy": "INFO",
-      "org.apache.kafka.clients.admin.internals.DeleteConsumerGroupsHandler": "INFO",
-      "org.apache.kafka.clients.admin.internals.ListConsumerGroupOffsetsHandler": "INFO",
       "org.apache.kafka.clients.admin.internals.ListOffsetsHandler": "INFO",
       "org.apache.kafka.clients.admin.internals.PartitionLeaderStrategy": "INFO",
       "org.apache.kafka.clients.consumer.ConsumerConfig": "INFO",
@@ -1233,7 +1217,6 @@
       "org.apache.kafka.clients.consumer.internals.OffsetFetcher": "INFO",
       "org.apache.kafka.clients.consumer.internals.OffsetFetcherUtils": "INFO",
       "org.apache.kafka.clients.consumer.internals.OffsetsForLeaderEpochClient": "INFO",
-      "org.apache.kafka.clients.consumer.internals.OffsetsForLeaderEpochUtils": "INFO",
       "org.apache.kafka.clients.consumer.internals.PositionsValidator": "INFO",
       "org.apache.kafka.clients.consumer.internals.SubscriptionState": "INFO",
       "org.apache.kafka.clients.consumer.internals.TopicMetadataFetcher": "INFO",
@@ -1276,10 +1259,9 @@
       "org.apache.kafka.connect.connector.policy.AllowlistConnectorClientConfigOverridePolicy": "INFO",
       "org.apache.kafka.connect.connector.policy.NoneConnectorClientConfigOverridePolicy": "INFO",
       "org.apache.kafka.connect.connector.policy.PrincipalConnectorClientConfigOverridePolicy": "INFO",
-      "org.apache.kafka.connect.file": "DEBUG",
-      "org.apache.kafka.connect.file.FileStreamSinkConnector": "DEBUG",
-      "org.apache.kafka.connect.file.FileStreamSinkTask": "DEBUG",
-      "org.apache.kafka.connect.file.FileStreamSourceConnector": "DEBUG",
+      "org.apache.kafka.connect.file.FileStreamSinkConnector": "INFO",
+      "org.apache.kafka.connect.file.FileStreamSinkTask": "INFO",
+      "org.apache.kafka.connect.file.FileStreamSourceConnector": "INFO",
       "org.apache.kafka.connect.mirror.MirrorCheckpointConnector": "INFO",
       "org.apache.kafka.connect.mirror.MirrorSourceConnector": "INFO",
       "org.apache.kafka.connect.rest.basic.auth.extension.BasicAuthSecurityRestExtension": "INFO",
@@ -1593,7 +1575,7 @@
       "changes": [
         {
           "what": "org.apache.kafka.connect.file",
-          "before": "DEBUG",
+          "before": null,
           "after": "DEBUG"
         }
       ],
@@ -1649,7 +1631,7 @@
   "kafka_get_schema": {
     "subject": "orders.created-value",
     "version": 1,
-    "id": 65,
+    "id": 71,
     "type": "AVRO",
     "schema": "{\"type\":\"record\",\"name\":\"Order\",\"fields\":[{\"name\":\"id\",\"type\":\"string\",\"default\":\"\"},{\"name\":\"status\",\"type\":\"string\",\"default\":\"\"}]}",
     "references": [],

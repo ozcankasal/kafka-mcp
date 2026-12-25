@@ -76,7 +76,7 @@ Schemas, versions and compatibility. [All operations](README.md)
 {
   "subject": "orders.created-value",
   "version": 1,
-  "id": 65,
+  "id": 71,
   "type": "AVRO",
   "schema": "{\"type\":\"record\",\"name\":\"Order\",\"fields\":[{\"name\":\"id\",\"type\":\"string\",\"default\":\"\"},{\"name\":\"status\",\"type\":\"string\",\"default\":\"\"}]}",
   "references": [],

@@ -91,7 +91,7 @@ Find, create, change and delete topics.
 | [`kafka_get_offsets`](topics.md#kafka_get_offsets) | read | From which offset on were orders written in December? |
 | [`kafka_create_topic`](topics.md#kafka_create_topic) | change | Create a topic for returns with 6 partitions that keeps records for a week. |
 | [`kafka_add_partitions`](topics.md#kafka_add_partitions) | change | orders.created needs 12 partitions. |
-| [`kafka_alter_topic_configs`](topics.md#kafka_alter_topic_configs) | change | Keep orders.created for three days instead of a week. |
+| [`kafka_alter_topic_configs`](topics.md#kafka_alter_topic_configs) | change, approval if records would be lost | Keep orders.created for three days instead of a week. |
 | [`kafka_delete_topic`](topics.md#kafka_delete_topic) | change, approval | Nobody needs orders.dev.scratch any more. Delete it. |
 
 ### [Settings](configs.md) ●

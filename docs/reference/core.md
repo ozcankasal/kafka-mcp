@@ -103,7 +103,7 @@ No arguments.
 
 ```json
 {
-  "id": "chg_IP64a1A1LrQR",
+  "id": "chg_KDwUsV2DOwI9",
   "status": "pending",
   "next": "Wait until somebody approves it at the link: Test Approver, admin. Then repeat the call.",
   "tool": "kafka_delete_topic",
@@ -125,8 +125,8 @@ No arguments.
       "Written to by 2 producers in the last 10 minutes."
     ]
   },
-  "url": "http://localhost:8700/approvals/chg_IP64a1A1LrQR",
-  "expires_at": "2026-12-25T19:34:19.364Z",
+  "url": "http://localhost:8700/approvals/chg_KDwUsV2DOwI9",
+  "expires_at": "2026-12-25T19:41:24.219Z",
   "note": null,
   "result": null
 }

@@ -52,7 +52,7 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
       "type": "classic",
       "state": "Empty",
       "lag": 413,
-      "topics": ["orders.shipped", "orders.dev.scratch"]
+      "topics": ["orders.dev.scratch", "orders.shipped"]
     }
   ],
   "total": 2
@@ -321,8 +321,8 @@ Consumer, share and streams groups: lag, members, offsets. [All operations](READ
   "plan": {
     "title": "Delete classic group billing-service-old",
     "changes": [
-      { "what": "orders.shipped/5", "before": "0", "after": null },
-      { "what": "orders.shipped/0", "before": "0", "after": null },
+      { "what": "orders.dev.scratch/2", "before": "0", "after": null },
+      { "what": "orders.dev.scratch/0", "before": "0", "after": null },
       "… and 7 more"
     ],
     "losses": [

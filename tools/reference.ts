@@ -160,6 +160,8 @@ function decision(op: Operation): string {
   if (op.kind === 'read') return 'Runs at once.';
   const note = op.noBreakGlass ? ' Emergency access does not cover it.' : '';
   if (op.risky === true) return `Always needs the approval of a second person.${note}`;
+  if (op.risky === 'losses')
+    return `Needs the approval of a second person when records would be lost, otherwise what the role asks for.${note}`;
   if (op.risky)
     return `Needs the approval of a second person when it is risky, otherwise what the role asks for.${note}`;
   return `What the role asks for: nothing, a confirmation, or the approval of a second person.${note}`;
@@ -296,9 +298,11 @@ function index(answers: Record<string, unknown>): string[] {
               ? 'read'
               : op.risky === true
                 ? 'change, approval'
-                : op.risky
-                  ? 'change, approval if risky'
-                  : 'change';
+                : op.risky === 'losses'
+                  ? 'change, approval if records would be lost'
+                  : op.risky
+                    ? 'change, approval if risky'
+                    : 'change';
           return `| ${link(op.name)} | ${kind} | ${cell(ASKS[op.name]!)} |`;
         }),
         '',
