@@ -97,17 +97,33 @@ describe('Schema Registry', () => {
       subject,
       level: 'FULL_TRANSITIVE',
     });
-    expect(changed).toMatchObject({ status: 'verified', plan: { changes: [{ before: 'BACKWARD' }] } });
-    expect(await gateway.ok(admin, 'kafka_get_schema', { subject })).toMatchObject({
-      compatibility: 'FULL_TRANSITIVE',
+    expect(changed).toMatchObject({
+      status: 'verified',
+      plan: {
+        changes: [{ before: 'BACKWARD (from the registry)', after: 'FULL_TRANSITIVE' }],
+        rollback: { arguments: { subject, level: 'INHERIT' } },
+      },
     });
+    const rule = async () => {
+      const { compatibility, compatibility_from } = await gateway.ok(admin, 'kafka_get_schema', { subject });
+      return [compatibility, compatibility_from];
+    };
+    expect(await rule()).toEqual(['FULL_TRANSITIVE', 'subject']);
+    const { tool, arguments: undo } = changed.plan!.rollback!;
+    expect((await gateway.approved(admin, tool, undo)).status).toBe('verified');
+    expect(await rule()).toEqual(['BACKWARD', 'registry']);
     await gateway.approved(admin, 'kafka_set_schema_compatibility', { subject, mode: 'READONLY' });
     const blocked = await gateway.pipeline.execute(admin, 'kafka_register_schema', {
       subject,
       schema: compatible,
     });
     expect(blocked.ok).toBe(false);
-    await gateway.approved(admin, 'kafka_set_schema_compatibility', { subject, mode: 'READWRITE' });
+    const open = { subject, mode: 'INHERIT' };
+    const again = await gateway.approved(admin, 'kafka_set_schema_compatibility', open);
+    expect(again).toMatchObject({
+      status: 'verified',
+      plan: { changes: [{ what: 'mode', before: 'READONLY', after: 'READWRITE (from the registry)' }] },
+    });
   });
 
   it('changes the rules of the whole registry', async () => {
@@ -117,6 +133,8 @@ describe('Schema Registry', () => {
     expect(changed).toMatchObject({ status: 'verified', plan: { changes: [{ before: 'BACKWARD' }, {}] } });
     expect((await gateway.ok(admin, 'kafka_list_subjects', { prefix: subject })).compatibility).toBe('FULL');
     expect((await set('BACKWARD')).status).toBe('verified');
+    const nothing = await gateway.refused(admin, 'kafka_set_schema_compatibility', { level: 'INHERIT' });
+    expect(nothing.message).toContain('Only a subject can inherit');
   });
 
   it('shows a caller only the subjects of their role', async () => {

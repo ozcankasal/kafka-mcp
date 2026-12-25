@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PlanChange } from '../core/changes.ts';
 import type { KafkaClient, MetadataTopic } from '../kafka/client.ts';
 import { errorMessage } from '../kafka/protocol-errors.ts';
-import { GatewayError, on, paginate, precondition, read, until, write } from './define.ts';
+import { GatewayError, on, paginate, precondition, type ReadContext, read, until, write } from './define.ts';
 import {
   activeProducers,
   askLeaders,
@@ -13,6 +13,7 @@ import {
   EARLIEST,
   EARLIEST_LOCAL,
   everyBroker,
+  groupOffsets,
   groupsUsing,
   key,
   LATEST,
@@ -86,27 +87,13 @@ export const describeTopics = read({
       kafka,
       names.map(name => ({ type: 'topic' as const, name })),
     );
-    // Eligible leader replicas are only part of this newer, paged API.
-    const { topics: detailed } = await kafka.call<{
-      topics: {
-        name: string;
-        partitions: { partitionIndex: number; eligibleLeaderReplicas: number[]; lastKnownElr: number[] }[];
-      }[];
-    }>('DescribeTopicPartitions', [names.map(name => ({ name })), 2_000], {
-      operation: 'describing topics',
-      partial: true,
-    });
+    const eligible = await eligibleLeaders(kafka, names);
     return {
       topics: await Promise.all(
         names.map(async (name, i) => {
           const target = found.get(name)!;
           const online = target.partitions.filter(p => p.leaderId >= 0).map(p => p.partitionIndex);
           const offsets = await bounds(kafka, target, online);
-          const elr = new Map(
-            detailed
-              .find(t => t.name === name)
-              ?.partitions.map(p => [p.partitionIndex, p.eligibleLeaderReplicas]),
-          );
           const using = input.include_groups ? await groupsUsing(kafka, name) : undefined;
           return {
             name,
@@ -119,7 +106,7 @@ export const describeTopics = read({
               leader_epoch: p.leaderEpoch,
               replicas: p.replicaNodes,
               in_sync: p.isrNodes,
-              ...(elr.get(p.partitionIndex)?.length ? { eligible_leaders: elr.get(p.partitionIndex) } : {}),
+              ...eligible.get(key(name, p.partitionIndex)),
               earliest: offsets.get(p.partitionIndex)?.earliest ?? null,
               latest: offsets.get(p.partitionIndex)?.latest ?? null,
             })),
@@ -146,6 +133,40 @@ export const describeTopics = read({
     };
   },
 });
+
+/**
+ * Replicas that are out of sync but safe to lead, and the last ones that were, which is what
+ * matters before an unclean election. Only this newer, paged API has them.
+ */
+async function eligibleLeaders(
+  kafka: KafkaClient,
+  names: string[],
+): Promise<Map<string, { eligible_leaders?: number[]; last_known_eligible_leaders?: number[] }>> {
+  type Partition = { partitionIndex: number; eligibleLeaderReplicas: number[]; lastKnownElr: number[] };
+  type Cursor = { topicName: string; partitionIndex: number };
+  const found = new Map<string, { eligible_leaders?: number[]; last_known_eligible_leaders?: number[] }>();
+  // Kafka wants the topics in order, so that the cursor makes sense.
+  let open = names.toSorted();
+  let cursor: Cursor | null = null;
+  do {
+    const page: { nextCursor: Cursor | null; topics: { name: string; partitions: Partition[] }[] } =
+      await kafka.call('DescribeTopicPartitions', [open.map(name => ({ name })), 2_000, cursor], {
+        operation: 'describing topics',
+        partial: true,
+      });
+    for (const t of page.topics) {
+      for (const p of t.partitions) {
+        found.set(key(t.name, p.partitionIndex), {
+          ...(p.eligibleLeaderReplicas.length ? { eligible_leaders: p.eligibleLeaderReplicas } : {}),
+          ...(p.lastKnownElr.length ? { last_known_eligible_leaders: p.lastKnownElr } : {}),
+        });
+      }
+    }
+    cursor = page.nextCursor;
+    if (cursor) open = open.filter(name => name >= cursor!.topicName);
+  } while (cursor);
+  return found;
+}
 
 const POINTS: Record<string, bigint> = {
   earliest: EARLIEST,
@@ -428,7 +449,8 @@ export const alterTopicConfigs = write({
   }),
   example: { topic: 'orders.created', set: { 'retention.ms': '259200000' } },
   needs: input => [on('topics.configs.alter', 'topic', input.topic)],
-  plan: async ({ kafka, validate }, input) => {
+  plan: async (context, input) => {
+    const { kafka, validate } = context;
     const names = [...Object.keys(input.set), ...input.reset];
     precondition(names.length > 0, 'Name at least one setting to set or reset.');
     precondition(new Set(names).size === names.length, 'A setting cannot be set and reset in the same call.');
@@ -452,6 +474,8 @@ export const alterTopicConfigs = write({
     check(response.responses[0].errorCode, response.responses[0].errorMessage, `changing ${input.topic}`);
     const [current = []] = await configs(kafka, [{ type: 'topic', name: input.topic }]);
     const before = new Map(current.map(c => [c.name, c]));
+    const { losses, warnings } = riskOf(input.set, before, target);
+    const expiring = await expiringRecords(context, target, input.set, before);
     const changes: PlanChange[] = names.map(name => ({
       what: name,
       before: before.get(name)?.value ?? null,
@@ -461,7 +485,8 @@ export const alterTopicConfigs = write({
       plan: {
         title: `Change ${count(names.length, 'setting')} of ${input.topic}`,
         changes,
-        ...riskOf(input.set, before, target),
+        losses: [...expiring.losses, ...losses],
+        warnings: [...expiring.warnings, ...warnings],
         rollback: {
           tool: 'kafka_alter_topic_configs',
           arguments: rollback(input.topic, names, before),
@@ -504,15 +529,84 @@ function rollback(topicName: string, names: string[], before: Settings): Record<
   };
 }
 
+/** What a shorter retention.ms costs: how many records are too old by then, and who has not read them. */
+async function expiringRecords(
+  { kafka, can }: ReadContext,
+  target: MetadataTopic,
+  set: Record<string, string>,
+  before: Settings,
+): Promise<{ losses: string[]; warnings: string[] }> {
+  const next = Number(set['retention.ms']);
+  const now = Number(before.get('retention.ms')?.value);
+  const policy = set['cleanup.policy'] ?? before.get('cleanup.policy')?.value ?? 'delete';
+  if (
+    set['retention.ms'] === undefined ||
+    next < 0 ||
+    (now >= 0 && next >= now) ||
+    !policy.includes('delete')
+  )
+    return { losses: [], warnings: [] };
+  const online = target.partitions.filter(p => p.leaderId >= 0).map(p => p.partitionIndex);
+  const at = BigInt(Date.now() - next);
+  const [range, kept, using] = await Promise.all([
+    bounds(kafka, target, online),
+    listOffsets(
+      kafka,
+      online.map(partition => ({ topic: target, partition, at })),
+    ),
+    groupsUsing(kafka, target.name),
+  ]);
+  const cut = new Map<number, bigint>();
+  let old = 0n;
+  let all = 0n;
+  for (const p of online) {
+    const { earliest, latest } = range.get(p)!;
+    const first = kept.get(key(target.name, p))!.offset;
+    const until = first < 0n ? latest : first;
+    cut.set(p, until);
+    old += until - earliest;
+    all += latest - earliest;
+  }
+  if (old === 0n) return { losses: [], warnings: ['No record is older than the new retention.ms yet.'] };
+  const losses = [
+    `About ${count(old, 'record')} of ${all.toLocaleString('en-US')}: they are older than the new retention.ms. Kafka deletes them soon, one closed log segment after the other.`,
+  ];
+  const warnings: string[] = [];
+  const positions = await groupOffsets(kafka, using.groups);
+  let hidden = 0;
+  for (const group of using.groups) {
+    const unread = positions
+      .get(group)!
+      .filter(o => o.topic === target.name && cut.has(o.partition))
+      .reduce((n, o) => {
+        const from =
+          o.offset > range.get(o.partition)!.earliest ? o.offset : range.get(o.partition)!.earliest;
+        return cut.get(o.partition)! > from ? n + cut.get(o.partition)! - from : n;
+      }, 0n);
+    if (unread === 0n) continue;
+    if (can('groups.read', 'group', group))
+      warnings.push(`${group} has not read ${count(unread, 'record')} of them yet.`);
+    else hidden++;
+  }
+  if (hidden)
+    warnings.push(
+      `${count(hidden, 'group')} that you may not see still ${hidden === 1 ? 'has' : 'have'} to read some of them.`,
+    );
+  if (!using.complete) warnings.push('Not every consumer group could be checked.');
+  return { losses, warnings };
+}
+
 function riskOf(set: Record<string, string>, before: Settings, target: MetadataTopic) {
   const losses: string[] = [];
   const warnings: string[] = [];
-  for (const name of ['retention.ms', 'retention.bytes', 'local.retention.ms', 'local.retention.bytes']) {
+  for (const name of ['retention.bytes', 'local.retention.ms', 'local.retention.bytes']) {
     const next = Number(set[name]);
     const now = Number(before.get(name)?.value);
     // -1 means unlimited.
     if (set[name] !== undefined && next >= 0 && (now < 0 || next < now)) {
-      losses.push(`Records beyond the new ${name} are deleted within minutes.`);
+      losses.push(
+        `Records beyond the new ${name}. Kafka deletes them soon, one closed log segment after the other.`,
+      );
     }
   }
   if (

@@ -2,6 +2,7 @@ import { channel } from 'node:diagnostics_channel';
 import { readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { Agent, request as httpsRequest } from 'node:https';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { UpstreamConfig } from '../config.ts';
 import { GatewayError } from '../core/errors.ts';
 
@@ -94,6 +95,7 @@ export class RestClient {
       /** Status codes returned to the caller instead of thrown. */
       accept?: number[];
     } = {},
+    attempt = 1,
   ): Promise<RestResponse<T>> {
     // URLs resolve dot segments even when they are encoded, so a name like this would leave its directory.
     if (path.some(segment => segment === '.' || segment === '..' || segment === '')) {
@@ -107,6 +109,12 @@ export class RestClient {
     if (restCalls.hasSubscribers)
       restCalls.publish({ service: this.#name, method, path: `/${path.join('/')}` });
     const { status, text } = await this.#exchange(method, url, options.body);
+    // Workers of Connect answer like this, with 409 or 500, while they share out the work again.
+    const settling = (status === 409 || status === 500) && /rebalance/i.test(text);
+    if (settling && method === 'GET' && attempt < 3) {
+      await sleep(1_000);
+      return this.send(method, path, options, attempt + 1);
+    }
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;
@@ -118,7 +126,7 @@ export class RestClient {
     const message = (body as { message?: unknown } | null)?.message;
     const detail = typeof message === 'string' ? message.slice(0, 500) : `HTTP ${status}`;
     if (status === 404) throw new GatewayError('not_found_or_denied', `${this.#name}: ${detail}`);
-    if (status === 409) {
+    if (status === 409 || settling) {
       throw new GatewayError('conflict', `${this.#name}: ${detail}`, {
         retryable: true,
         retryAfterMs: 2_000,

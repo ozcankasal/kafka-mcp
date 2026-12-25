@@ -297,6 +297,89 @@ export async function configs(
   );
 }
 
+/** One setting of many topics, in few requests. */
+export async function settingOfTopics(
+  kafka: KafkaClient,
+  names: string[],
+  setting: string,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  for (let from = 0; from < names.length; from += 500) {
+    const { results } = await kafka.call<{
+      results: { errorCode: number; resourceName: string; configs: { value: string | null }[] }[];
+    }>(
+      'DescribeConfigs',
+      [
+        names.slice(from, from + 500).map(resourceName => ({
+          resourceType: CONFIG_TYPE.topic,
+          resourceName,
+          configurationKeys: [setting],
+        })),
+        false,
+        false,
+      ],
+      { operation: `reading ${setting}`, partial: true },
+    );
+    for (const r of results) {
+      const value = r.configs[0]?.value;
+      if (r.errorCode === 0 && value != null) result.set(r.resourceName, value);
+    }
+  }
+  return result;
+}
+
+export interface LogDir {
+  path: string;
+  online: boolean;
+  total: bigint;
+  free: bigint;
+  replicas: { topic: string; partition: number; size: bigint; lag: bigint; future: boolean }[];
+}
+
+/** Log directories of one broker. Replicas are only listed for the topics that are asked for. */
+export async function logDirs(
+  kafka: KafkaClient,
+  broker: number,
+  wanted: { name: string; partitions: number[] }[] | null,
+): Promise<LogDir[]> {
+  const response = await kafka.call<{
+    results: {
+      errorCode: number;
+      logDir: string;
+      totalBytes: bigint;
+      usableBytes: bigint;
+      topics: {
+        name: string;
+        partitions: {
+          partitionIndex: number;
+          partitionSize: bigint;
+          offsetLag: bigint;
+          isFutureKey: boolean;
+        }[];
+      }[];
+    }[];
+  }>('DescribeLogDirs', [wanted], {
+    node: broker,
+    operation: `reading log directories of broker ${broker}`,
+    partial: true,
+  });
+  return response.results.map(d => ({
+    path: d.logDir,
+    online: d.errorCode === 0,
+    total: d.totalBytes,
+    free: d.usableBytes,
+    replicas: d.topics.flatMap(t =>
+      t.partitions.map(p => ({
+        topic: t.name,
+        partition: p.partitionIndex,
+        size: p.partitionSize,
+        lag: p.offsetLag,
+        future: p.isFutureKey,
+      })),
+    ),
+  }));
+}
+
 export async function configValue(kafka: KafkaClient, topicName: string, name: string): Promise<string> {
   const [entries] = await configs(kafka, [{ type: 'topic', name: topicName, keys: [name] }]);
   return entries?.[0]?.value ?? '';

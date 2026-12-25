@@ -118,7 +118,23 @@ const filter = {
 };
 type Filter = { [K in keyof typeof filter]?: string | undefined };
 
-const matches = (acl: Acl, f: Filter): boolean =>
+/** Whether a rule applies to what is asked for: "*", prefixes, User:* and "all" count too. */
+const applies = (acl: Acl, f: Filter): boolean =>
+  (!f.principal || acl.principal === f.principal || acl.principal === 'User:*') &&
+  (!f.resource_type || acl.resource_type === f.resource_type) &&
+  (!f.resource_name ||
+    acl.resource_name === f.resource_name ||
+    (acl.pattern === 'literal' && acl.resource_name === '*') ||
+    (acl.pattern === 'prefixed' && f.resource_name.startsWith(acl.resource_name))) &&
+  (!f.operation || acl.operation === f.operation || acl.operation === 'all' || implied(acl, f.operation));
+
+/** Kafka lets whoever may read, write, delete or alter something describe it as well. */
+const implied = (acl: Acl, operation: string): boolean =>
+  acl.permission === 'allow' &&
+  ((operation === 'describe' && ['read', 'write', 'delete', 'alter'].includes(acl.operation)) ||
+    (operation === 'describe_configs' && acl.operation === 'alter_configs'));
+
+const named = (acl: Acl, f: Filter): boolean =>
   (!f.principal || acl.principal === f.principal) &&
   (!f.resource_type || acl.resource_type === f.resource_type) &&
   (!f.resource_name || acl.resource_name === f.resource_name) &&
@@ -128,16 +144,29 @@ export const listAcls = read({
   name: 'kafka_list_acls',
   title: 'List ACLs',
   description:
-    'List Kafka ACLs, filtered by principal, resource or operation. These are the rules of the brokers, not of this gateway.',
+    'Find the Kafka ACLs that apply to a principal, a resource or an operation, for example who can write to a topic. Prefix, wildcard and "all" rules count. A deny rule beats every allow rule. These are the rules of the brokers, not of this gateway.',
   toolset: 'security',
   action: 'acls.read',
-  input: z.object({ ...filter, ...page }),
-  example: { principal: 'User:billing-service' },
+  input: z.object({
+    ...filter,
+    exact: z
+      .boolean()
+      .default(false)
+      .describe('Only rules that name exactly this, without wildcards and prefixes.'),
+    ...page,
+  }),
+  example: { resource_type: 'topic', resource_name: 'orders.created', operation: 'write' },
   needs: () => [onCluster('acls.read')],
   run: async (context, input) => {
-    const found = (await allAcls(context.kafka)).filter(a => matches(a, input));
+    const found = (await allAcls(context.kafka)).filter(a =>
+      input.exact ? named(a, input) : applies(a, input),
+    );
     const { items, ...rest } = paginate(context, found, aclKey, input);
-    return { acls: items, ...rest };
+    return {
+      acls: items,
+      ...rest,
+      note: 'Super users of the brokers may do everything and do not appear here.',
+    };
   },
 });
 
@@ -460,8 +489,15 @@ export const alterScramUser = write({
         { operation: `setting the password of ${input.user}` },
       );
       const secret = sealSecret(`${input.mechanism} password of ${input.user}`, password);
+      const stored = await until(async () =>
+        Boolean(
+          (await scramUsers(kafka, input.user))[0]?.credentials.some(
+            c => c.mechanism === input.mechanism && c.iterations === iterations,
+          ),
+        ),
+      );
       return {
-        status: 'verified',
+        status: stored ? 'verified' : 'accepted_pending',
         summary: `User ${input.user} has a new password. A person can reveal it once in the console.`,
         data: { user: input.user, secret },
       };
@@ -532,6 +568,14 @@ export const manageDelegationToken = write({
     precondition(token, `There is no delegation token ${input.id}.`, 'See kafka_list_credentials.');
     const owner = `${token.principalType}:${token.principalName}`;
     guardPrincipal(context, owner);
+    const mine = context.cluster.identities.admin.principal;
+    precondition(
+      token.renewers.some(r => `${r.principalType}:${r.principalName}` === mine),
+      `Kafka lets only ${owner} and the renewers of a token ${input.change} it, and ${mine} is neither. Tokens made here have it as their renewer.`,
+      input.change === 'expire'
+        ? `To lock the token out at once, deny ${owner} with kafka_create_acls. Its other clients lose access too.`
+        : undefined,
+    );
     return {
       plan: {
         title: `${input.change === 'renew' ? 'Renew' : 'Expire'} delegation token ${input.id} of ${owner}`,

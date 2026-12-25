@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { canonicalJson } from '../core/canonical.ts';
 import {
   GatewayError,
   on,
@@ -405,6 +406,13 @@ export const controlConnector = write({
   },
 });
 
+interface ConnectorOffsets {
+  offsets: { partition: unknown; offset: unknown }[];
+}
+/** By partition, whatever order its fields are in. */
+const byPartition = ({ offsets }: ConnectorOffsets) =>
+  new Map(offsets.map(o => [canonicalJson(o.partition), o.offset]));
+
 export const alterConnectorOffsets = write({
   name: 'kafka_alter_connector_offsets',
   title: 'Change connector offsets',
@@ -446,7 +454,7 @@ export const alterConnectorOffsets = write({
     const at = ['connectors', input.connector];
     const [status, current] = await Promise.all([
       rest.get<Status>([...at, 'status']),
-      rest.get<{ offsets: { partition: unknown; offset: unknown }[] }>([...at, 'offsets']),
+      rest.get<ConnectorOffsets>([...at, 'offsets']),
     ]);
     precondition(
       status.connector.state === 'STOPPED',
@@ -454,7 +462,7 @@ export const alterConnectorOffsets = write({
       'Use kafka_control_connector with command stop.',
     );
     const text = (v: unknown) => (v === null ? null : JSON.stringify(v));
-    const before = new Map(current.offsets.map(o => [JSON.stringify(o.partition), o.offset]));
+    const before = byPartition(current);
     return {
       plan: {
         title: `${input.reset_all ? 'Forget all' : 'Change'} offsets of connector ${input.connector}`,
@@ -466,7 +474,7 @@ export const alterConnectorOffsets = write({
             }))
           : input.offsets!.map(o => ({
               what: JSON.stringify(o.partition),
-              before: text(before.get(JSON.stringify(o.partition)) ?? null),
+              before: text(before.get(canonicalJson(o.partition)) ?? null),
               after: text(o.offset),
             })),
         warnings: ['Going back writes data to the target again. Going forward skips it.'],
@@ -494,7 +502,20 @@ export const alterConnectorOffsets = write({
           ...(input.reset_all ? {} : { body: { offsets: input.offsets } }),
         },
       );
-    return { status: 'verified', summary: body?.message ?? 'Connect changed the offsets.' };
+    const done = await until(async () => {
+      const now = byPartition(
+        await context.connect().get<ConnectorOffsets>(['connectors', input.connector, 'offsets']),
+      );
+      const left = [...now.values()].filter(offset => offset !== null);
+      if (input.reset_all) return left.length === 0;
+      return input.offsets!.every(
+        o => canonicalJson(now.get(canonicalJson(o.partition)) ?? null) === canonicalJson(o.offset),
+      );
+    });
+    return {
+      status: done ? 'verified' : 'accepted_pending',
+      summary: body?.message ?? 'Connect changed the offsets.',
+    };
   },
 });
 

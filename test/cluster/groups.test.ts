@@ -118,10 +118,80 @@ it('prepares where a group starts that does not exist yet', async () => {
   const { plan } = await gateway.ok(admin, 'kafka_alter_group_offsets', { ...input, dry_run: true });
   expect(plan.changes[0]).toEqual({ what: 'partition 0', before: null, after: '4' });
   expect(plan.warnings[0]).toContain('does not exist yet');
-  expect(plan.rollback).toEqual({ tool: 'kafka_delete_group', arguments: { group } });
+  expect(plan.rollback).toEqual({
+    tool: 'kafka_delete_group',
+    arguments: { group },
+    needs_approval: true,
+  });
   expect((await gateway.approved(admin, 'kafka_alter_group_offsets', input)).status).toBe('verified');
   expect(await describeGroup(group)).toMatchObject({ state: 'Empty', total_lag: 10 });
   await gateway.approved(admin, 'kafka_delete_group', { group });
+});
+
+describe('a group that reads several topics', () => {
+  const group = unique('test-many');
+  const second = unique('test.groups-second');
+  beforeAll(async () => {
+    await gateway.ok(admin, 'kafka_create_topic', { topic: second, partitions: 1 });
+    await gateway.ok(admin, 'kafka_produce_records', {
+      topic: second,
+      records: [{ value: 'a' }, { value: 'b' }],
+    });
+    for (const name of [topic, second])
+      await gateway.approved(admin, 'kafka_alter_group_offsets', { group, topic: name, to: 'latest' });
+  });
+  afterAll(async () => {
+    await gateway.approved(admin, 'kafka_delete_group', { group });
+    await gateway.approved(admin, 'kafka_delete_topic', { topic: second });
+  });
+
+  it('goes back in all of them with one call, and one call undoes it', async () => {
+    const input = { group, to: 'earliest' };
+    const moved = await gateway.approved(admin, 'kafka_alter_group_offsets', input);
+    expect(moved.status).toBe('verified');
+    expect(moved.plan!.changes).toEqual(
+      [
+        { what: `${topic}/0`, before: '10', after: '0' },
+        { what: `${topic}/1`, before: '10', after: '0' },
+        { what: `${second}/0`, before: '2', after: '0' },
+      ].sort((a, b) => (a.what < b.what ? -1 : 1)),
+    );
+    const { tool, arguments: undo } = moved.plan!.rollback!;
+    expect(tool).toBe('kafka_alter_group_offsets');
+    expect(undo).toEqual({
+      group,
+      offsets: { [`${topic}/0`]: '10', [`${topic}/1`]: '10', [`${second}/0`]: '2' },
+    });
+    expect((await gateway.approved(admin, tool, undo)).status).toBe('verified');
+    expect((await describeGroup(group)).total_lag).toBe(0);
+  });
+
+  it('is told since when it is behind, by the oldest record that waits', async () => {
+    await gateway.approved(admin, 'kafka_alter_group_offsets', { group, offsets: { [`${second}/0`]: '1' } });
+    const view = await describeGroup(group);
+    const { records } = await gateway.ok(admin, 'kafka_read_records', { topic: second, from: '1', limit: 1 });
+    expect(view.behind_since).toBe(records[0].time);
+    expect(view.diagnosis.join(' ')).toContain(`oldest record that waits was written at ${records[0].time}`);
+    expect(view.offsets.find((o: any) => o.topic === second)).toMatchObject({
+      lag: 1,
+      waiting_since: records[0].time,
+    });
+  });
+
+  it('is told when the records it waits for are deleted already', async () => {
+    await gateway.approved(admin, 'kafka_alter_group_offsets', { group, topic: second, to: 'earliest' });
+    await gateway.approved(admin, 'kafka_delete_records', { topic: second, before: '1', partitions: [0] });
+    expect((await describeGroup(group)).diagnosis.join(' ')).toContain(`${second}/0 are already deleted`);
+  });
+
+  it('refuses the whole call when one of the topics may not be seen', async () => {
+    const half = gateway.caller('Half', [
+      allow(['groups.*'], ['group:*']),
+      allow(['topics.read'], [`topic:${topic}`]),
+    ]);
+    const error = await gateway.refused(half, 'kafka_alter_group_offsets', { group, to: 'latest' });
+    expect(error.message).toContain('1 topic that you may not see');
+  });
 });
 
 describe('transactions', () => {
@@ -150,12 +220,19 @@ describe('transactions', () => {
     });
   });
 
-  it('writes an abort marker for a transaction in a partition', async () => {
+  it('writes no abort marker by hand while a coordinator still knows the transaction', async () => {
     const writer = gateway.pool.kafka(gateway.pool.clusters[0]!, 'operator');
-    const { producerId } = await openTransaction(writer, topic, 'hanging');
+    const { id, producerId } = await openTransaction(writer, topic, 'not hanging');
     const input = { topic, partition: 0, producer_id: String(producerId) };
-    const aborted = await gateway.approved(admin, 'kafka_abort_hanging_transaction', input);
-    expect(aborted.status).toBe('verified');
+    const refused = await gateway.refused(admin, 'kafka_abort_hanging_transaction', input);
+    expect(refused).toMatchObject({
+      message: expect.stringContaining('still knows'),
+      next: { tool: 'kafka_abort_transaction', arguments: { id } },
+    });
+    expect(
+      await gateway.ok(admin, 'kafka_find_hanging_transactions', { topics: [topic], min_age_seconds: 0 }),
+    ).toMatchObject({ hanging: [], still_known_to_a_coordinator: 1, topics_searched: 1 });
+    await gateway.approved(admin, 'kafka_abort_transaction', { id });
     expect((await gateway.refused(admin, 'kafka_abort_hanging_transaction', input)).message).toContain(
       'no open transaction',
     );

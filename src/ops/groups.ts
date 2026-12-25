@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import type { KafkaClient } from '../kafka/client.ts';
-import { type StreamsTasks, streamsGroupDescribeV0 } from '../kafka/codecs/streams-group.ts';
+import {
+  type StreamsAssignment,
+  type StreamsTasks,
+  streamsGroupDescribeV0,
+} from '../kafka/codecs/streams-group.ts';
 import { errorName } from '../kafka/protocol-errors.ts';
 import { GatewayError, missing, on, paginate, precondition, read, until, write } from './define.ts';
+import { committedRecords, type FetchedPartition } from './records.ts';
 import {
+  askLeaders,
   bounds,
   check,
   count,
@@ -18,8 +24,8 @@ import {
   page,
   partitionId,
   pickPartitions,
-  topic,
   topicName,
+  topics,
 } from './shared.ts';
 
 interface Member {
@@ -27,10 +33,17 @@ interface Member {
   instance_id: string | null;
   client_id: string;
   host: string;
+  /** Behind the epoch of the group while a rebalance is under way. */
+  epoch?: number;
   partitions: { topic: string; partitions: number[] }[];
+  /** Where the coordinator wants the partitions, while it is not there yet. */
+  target?: { topic: string; partitions: number[] }[];
   /** Streams groups only. */
-  tasks?: Record<'active' | 'standby' | 'warmup', string[]>;
+  tasks?: Tasks;
+  target_tasks?: Tasks;
 }
+
+type Tasks = Record<'active' | 'standby' | 'warmup', string[]>;
 
 /** One part of a streams application, which runs once per partition of what it reads. */
 interface Subtopology {
@@ -77,6 +90,10 @@ export function decodeAssignment(data: Buffer): { topic: string; partitions: num
 type Assigned = { topicPartitions: { topicName: string; partitions: number[] }[] };
 const assigned = (a: Assigned) =>
   a.topicPartitions.map(t => ({ topic: t.topicName, partitions: t.partitions }));
+
+const sortedPlaces = (a: Assigned) =>
+  a.topicPartitions.flatMap(t => t.partitions.map(p => key(t.topicName, p))).sort();
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each group type has its own describe API, and the wrong one reports the group as dead. */
 async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupView> {
@@ -126,7 +143,12 @@ async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupV
       state: s.stateChangelogTopics.map(t => t.name),
     }));
     const names = (tasks: StreamsTasks[]) =>
-      tasks.flatMap(t => t.partitions.map(p => `${t.subtopologyId}_${p}`));
+      tasks.flatMap(t => t.partitions.map(p => `${t.subtopologyId}_${p}`)).sort();
+    const tasksOf = (a: StreamsAssignment): Tasks => ({
+      active: names(a.active),
+      standby: names(a.standby),
+      warmup: names(a.warmup),
+    });
     return {
       state: found.groupState,
       assignor: null,
@@ -137,17 +159,17 @@ async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupV
         instance_id: m.instanceId,
         client_id: m.clientId,
         host: m.clientHost,
+        epoch: m.memberEpoch,
         partitions: m.assignment.active.flatMap(task =>
           (topology.find(s => s.id === task.subtopologyId)?.reads ?? []).map(name => ({
             topic: name,
             partitions: task.partitions,
           })),
         ),
-        tasks: {
-          active: names(m.assignment.active),
-          standby: names(m.assignment.standby),
-          warmup: names(m.assignment.warmup),
-        },
+        tasks: tasksOf(m.assignment),
+        ...(same(tasksOf(m.assignment), tasksOf(m.targetAssignment))
+          ? {}
+          : { target_tasks: tasksOf(m.targetAssignment) }),
       })),
     };
   }
@@ -163,7 +185,10 @@ async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupV
         instanceId?: string | null;
         clientId: string;
         clientHost: string;
+        memberEpoch: number;
         assignment: Assigned;
+        /** Share groups have none: their partitions are not exclusive. */
+        targetAssignment?: Assigned;
       }[];
     }[];
   }>(
@@ -182,7 +207,11 @@ async function describe(kafka: KafkaClient, group: GroupListing): Promise<GroupV
       instance_id: m.instanceId ?? null,
       client_id: m.clientId,
       host: m.clientHost,
+      epoch: m.memberEpoch,
       partitions: assigned(m.assignment),
+      ...(m.targetAssignment && !same(sortedPlaces(m.assignment), sortedPlaces(m.targetAssignment))
+        ? { target: assigned(m.targetAssignment) }
+        : {}),
     })),
   };
 }
@@ -251,7 +280,74 @@ async function positions(kafka: KafkaClient, group: GroupListing): Promise<Posit
   });
 }
 
-function diagnose(view: GroupView, list: Position[]): string[] {
+const MOST_ASKED = 200;
+
+/**
+ * When the first record that the group has not read yet was written: how long it is behind, in time.
+ * null means that this record is already deleted.
+ */
+async function waitingSince(kafka: KafkaClient, list: Position[]): Promise<Map<string, string | null>> {
+  const behind = list.filter(p => p.lag !== null && p.lag > 0n && p.end !== null).slice(0, MOST_ASKED);
+  if (behind.length === 0) return new Map();
+  const { topics } = await kafka.metadata([...new Set(behind.map(p => p.topic))]);
+  const existing = new Map(topics.filter(t => t.errorCode === 0).map(t => [t.name, t]));
+  const answers = await askLeaders(
+    kafka,
+    behind
+      .filter(p => existing.has(p.topic))
+      .map(p => ({ topic: existing.get(p.topic)!, partition: p.partition, from: p.committed })),
+    async (node, places) => {
+      const { responses } = await kafka.call<{
+        responses: { topicId: string; partitions: FetchedPartition[] }[];
+      }>(
+        'Fetch',
+        [
+          0,
+          0,
+          4 * 1_048_576,
+          0,
+          0,
+          -1,
+          [...Map.groupBy(places, p => p.topic)].map(([topic, wanted]) => ({
+            topicId: topic.topicId,
+            partitions: wanted.map(p => ({
+              partition: p.partition,
+              currentLeaderEpoch: -1,
+              fetchOffset: p.from,
+              lastFetchedEpoch: -1,
+              partitionMaxBytes: 65_536,
+            })),
+          })),
+          [],
+          '',
+        ],
+        { node, operation: 'reading the time of unread records', partial: true },
+      );
+      const names = new Map(places.map(p => [p.topic.topicId, p.topic.name]));
+      const from = new Map(places.map(p => [key(p.topic.name, p.partition), p.from]));
+      return responses.flatMap(t =>
+        t.partitions.map(p => {
+          const place = key(names.get(t.topicId)!, p.partitionIndex);
+          const [first] = committedRecords(p, from.get(place)!, false);
+          return [place, { errorCode: p.errorCode, time: first?.timestamp }] as [
+            string,
+            { errorCode: number; time: bigint | undefined },
+          ];
+        }),
+      );
+    },
+  );
+  const result = new Map<string, string | null>();
+  for (const [place, { errorCode, time }] of answers) {
+    if (errorCode === OFFSET_OUT_OF_RANGE) result.set(place, null);
+    else if (time !== undefined) result.set(place, new Date(Number(time)).toISOString());
+  }
+  return result;
+}
+
+const OFFSET_OUT_OF_RANGE = 1;
+
+function diagnose(view: GroupView, list: Position[], since: Map<string, string | null>): string[] {
   const notes: string[] = [];
   const total = list.reduce((n, p) => n + (p.lag ?? 0n), 0n);
   if (view.members.length === 0) {
@@ -273,11 +369,22 @@ function diagnose(view: GroupView, list: Position[]): string[] {
       `${worst.topic}/${worst.partition} holds more than half of the lag: look for a hot key or a stuck consumer.`,
     );
   }
+  const oldest = earliest(since);
+  if (oldest) notes.push(`The oldest record that waits was written at ${oldest}.`);
+  const lost = [...since].filter(([, time]) => time === null).map(([place]) => place);
+  if (lost.length) {
+    notes.push(
+      `The next records for ${lost.slice(0, 5).join(', ')} are already deleted. The group will continue where auto.offset.reset says.`,
+    );
+  }
   const orphans = [...new Set(list.filter(p => p.end === null && p.lag === null).map(p => p.topic))];
   if (orphans.length && view.assignor !== 'simple')
     notes.push(`No end offset known for ${orphans.join(', ')}.`);
   return notes;
 }
+
+const earliest = (since: Map<string, string | null>): string | null =>
+  [...since.values()].filter(time => time !== null).sort()[0] ?? null;
 
 async function findGroup(kafka: KafkaClient, name: string): Promise<GroupListing> {
   const listed = async () => (await listGroups(kafka)).find(g => g.group === name);
@@ -343,7 +450,7 @@ export const describeGroups = read({
   name: 'kafka_describe_groups',
   title: 'Describe groups',
   description:
-    'Show members, assigned partitions, committed offsets and lag of groups, with a diagnosis of what looks wrong.',
+    'Show members, assigned partitions, committed offsets and lag of groups, since when they are behind, and a diagnosis of what looks wrong.',
   toolset: 'groups',
   action: 'groups.read',
   input: z.object({ groups: z.array(groupName).min(1).max(10) }),
@@ -356,6 +463,7 @@ export const describeGroups = read({
         [...new Set(input.groups)].map(async name => {
           const group = listed.get(name) ?? (await findGroup(kafka, name));
           const [view, list] = await Promise.all([describe(kafka, group), positions(kafka, group)]);
+          const since = await waitingSince(kafka, list);
           const seen = (t: { topic: string }) => can('topics.read', 'topic', t.topic);
           const names = (topics: string[]) => topics.filter(t => can('topics.read', 'topic', t));
           return {
@@ -366,8 +474,13 @@ export const describeGroups = read({
             assignor: view.assignor,
             epoch: view.epoch,
             total_lag: list.some(p => p.lag !== null) ? list.reduce((n, p) => n + (p.lag ?? 0n), 0n) : null,
-            diagnosis: diagnose(view, list),
-            members: view.members.map(m => ({ ...m, partitions: m.partitions.filter(seen) })),
+            behind_since: earliest(since),
+            diagnosis: diagnose(view, list, since),
+            members: view.members.map(m => ({
+              ...m,
+              partitions: m.partitions.filter(seen),
+              ...(m.target ? { target: m.target.filter(seen) } : {}),
+            })),
             ...(view.topology
               ? {
                   topology: view.topology.map(s => ({
@@ -380,7 +493,11 @@ export const describeGroups = read({
               : {}),
             offsets: list
               .filter(seen)
-              .sort((a, b) => (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : a.partition - b.partition)),
+              .sort((a, b) => (a.topic < b.topic ? -1 : a.topic > b.topic ? 1 : a.partition - b.partition))
+              .map(p => {
+                const waiting = since.get(key(p.topic, p.partition));
+                return waiting ? { ...p, waiting_since: waiting } : p;
+              }),
           };
         }),
       ),
@@ -412,11 +529,18 @@ async function emptyOrNew(kafka: KafkaClient, name: string): Promise<GroupListin
 
 const TARGET = /^(earliest|latest|[+-]\d+|\d+)$/;
 
+interface Move {
+  topic: string;
+  partition: number;
+  before: bigint | undefined;
+  after: bigint;
+}
+
 export const alterGroupOffsets = write({
   name: 'kafka_alter_group_offsets',
   title: 'Reset group offsets',
   description:
-    'Move the position of a stopped group in one topic: replay by going back, skip by going forward. Or prepare where a new consumer group starts. The plan shows old and new offsets and the call that undoes it.',
+    'Move the position of a stopped group in one topic or in all of its topics: replay by going back, skip by going forward. Or prepare where a new consumer group starts. The plan shows old and new offsets and the call that undoes it.',
   toolset: 'groups',
   action: 'groups.offsets.alter',
   identity: 'operator',
@@ -425,79 +549,120 @@ export const alterGroupOffsets = write({
   risky: true,
   input: z.object({
     group: groupName,
-    topic: topicName,
+    topic: topicName.optional().describe('Every topic of the group when left out.'),
     to: z
-      .union([z.string().regex(TARGET), z.iso.datetime({ offset: true })])
+      .union([z.string().regex(TARGET), z.iso.datetime({ offset: true })], {
+        error:
+          'use earliest, latest, a time such as 2026-12-24T18:00:00Z, an offset, or a shift such as -100',
+      })
       .optional()
       .describe(
         'earliest, latest, an ISO time, an offset such as "1200", or a shift such as "-100" or "+50".',
       ),
-    partitions: z.array(partitionId).max(500).optional().describe('All partitions when left out.'),
-    offsets: z
-      .record(z.string().regex(/^\d+$/), z.string().regex(/^\d+$/))
+    partitions: z
+      .array(partitionId)
+      .max(500)
       .optional()
-      .describe('Exact offset per partition, instead of to. For example {"0": "120", "1": "98"}.'),
+      .describe('All partitions when left out. Needs a topic.'),
+    offsets: z
+      .record(z.string().regex(/^([a-zA-Z0-9._-]+\/)?\d+$/), z.string().regex(/^\d+$/))
+      .optional()
+      .describe(
+        'Exact offsets instead of to: per partition, as in {"0": "120"}, or without a topic as in {"orders.created/0": "120"}.',
+      ),
   }),
   example: { group: 'billing-service', topic: 'orders.created', to: '2026-12-24T18:00:00Z' },
-  needs: input => [on('groups.offsets.alter', 'group', input.group), on('topics.read', 'topic', input.topic)],
-  plan: async ({ kafka }, input) => {
+  needs: input => [
+    on('groups.offsets.alter', 'group', input.group),
+    ...topicsNamed(input).map(name => on('topics.read', 'topic', name)),
+  ],
+  plan: async ({ kafka, can }, input) => {
     precondition((input.to === undefined) !== (input.offsets === undefined), 'Give either to or offsets.');
+    precondition(input.topic || !input.partitions, 'To choose partitions, name the topic.');
+    const exact = new Map(
+      Object.entries(input.offsets ?? {}).map(([place, offset]) => {
+        precondition(
+          place.includes('/') !== (input.topic !== undefined),
+          input.topic
+            ? 'With a topic, name the partitions by number only.'
+            : 'Without a topic, write offsets as topic/partition.',
+        );
+        return [input.topic ? key(input.topic, Number(place)) : place, BigInt(offset)];
+      }),
+    );
     const group = await emptyOrNew(kafka, input.group);
-    const target = await topic(kafka, input.topic);
-    const exact = input.offsets && Object.keys(input.offsets).map(Number);
-    const partitions = pickPartitions(target, exact ?? input.partitions);
-    const [range, current] = await Promise.all([bounds(kafka, target, partitions), positions(kafka, group)]);
-    const before = new Map(current.filter(c => c.topic === input.topic).map(c => [c.partition, c.committed]));
-    const wanted = new Map<number, bigint>();
+    const current = await positions(kafka, group);
+    const before = new Map(current.map(c => [key(c.topic, c.partition), c.committed]));
+    const named = topicsNamed(input);
+    const names = named.length ? named : [...new Set(current.map(c => c.topic))].sort();
+    precondition(names.length > 0, `Group "${input.group}" has no offsets yet. Name a topic.`);
+    const hidden = names.filter(name => !can('topics.read', 'topic', name)).length;
+    precondition(
+      hidden === 0,
+      `The group reads ${count(hidden, 'topic')} that you may not see. Reset the others one by one.`,
+    );
+    const found = await topics(kafka, names);
     const to = input.to ?? '';
-    if (input.offsets) for (const p of partitions) wanted.set(p, BigInt(input.offsets[p]!));
-    else if (TARGET.test(to)) {
-      for (const p of partitions) {
-        const { earliest, latest } = range.get(p)!;
-        if (to === 'earliest') wanted.set(p, earliest);
-        else if (to === 'latest') wanted.set(p, latest);
-        else if (/^[+-]/.test(to)) wanted.set(p, (before.get(p) ?? earliest) + BigInt(to));
-        else wanted.set(p, BigInt(to));
-      }
-    } else {
-      const found = await listOffsets(
-        kafka,
-        partitions.map(partition => ({ topic: target, partition, at: BigInt(Date.parse(to)) })),
-      );
-      for (const p of partitions) {
-        const { offset } = found.get(key(input.topic, p))!;
-        wanted.set(p, offset < 0n ? range.get(p)!.latest : offset);
-      }
-    }
+    const moves: Move[] = [];
     const warnings = group.isNew
       ? [`Group "${input.group}" does not exist yet. Consumers that use this name will start here.`]
       : [];
-    for (const [p, offset] of wanted) {
-      const { earliest, latest } = range.get(p)!;
-      const capped = offset > latest ? latest : offset;
-      const inside = capped < earliest ? earliest : capped;
-      if (inside !== offset) {
-        warnings.push(`Partition ${p}: ${offset} is outside ${earliest} to ${latest}, so ${inside} is used.`);
-        wanted.set(p, inside);
+    for (const name of names) {
+      const target = found.get(name)!;
+      const chosen = [...exact.keys()]
+        .filter(p => p.startsWith(`${name}/`))
+        .map(p => Number(p.split('/')[1]));
+      const partitions = pickPartitions(target, chosen.length ? chosen : input.partitions);
+      const range = await bounds(kafka, target, partitions);
+      const atTime =
+        to && !TARGET.test(to)
+          ? await listOffsets(
+              kafka,
+              partitions.map(partition => ({ topic: target, partition, at: BigInt(Date.parse(to)) })),
+            )
+          : undefined;
+      for (const partition of partitions) {
+        const place = key(name, partition);
+        const { earliest, latest } = range.get(partition)!;
+        const now = before.get(place);
+        const wanted = (): bigint => {
+          if (exact.size) return exact.get(place)!;
+          if (atTime) {
+            const { offset } = atTime.get(place)!;
+            return offset < 0n ? latest : offset;
+          }
+          if (to === 'earliest') return earliest;
+          if (to === 'latest') return latest;
+          return /^[+-]/.test(to) ? (now ?? earliest) + BigInt(to) : BigInt(to);
+        };
+        const offset = wanted();
+        const capped = offset > latest ? latest : offset;
+        const after = capped < earliest ? earliest : capped;
+        if (after !== offset) {
+          const where = names.length > 1 ? place : `Partition ${partition}`;
+          warnings.push(`${where}: ${offset} is outside ${earliest} to ${latest}, so ${after} is used.`);
+        }
+        moves.push({ topic: name, partition, before: now, after });
       }
     }
-    let replayed = 0n;
-    let skipped = 0n;
-    for (const [p, offset] of wanted) {
-      const from = before.get(p);
-      if (from === undefined) continue;
-      if (offset < from) replayed += from - offset;
-      else skipped += offset - from;
-    }
+    const known = moves.filter(m => m.before !== undefined);
+    const sum = (list: Move[]) => list.reduce((n, m) => n + m.after - m.before!, 0n);
+    const replayed = -sum(known.filter(m => m.after < m.before!));
+    const skipped = sum(known.filter(m => m.after > m.before!));
     if (replayed) warnings.push(`${count(replayed, 'record')} will be processed again.`);
-    const known = [...before].filter(([p]) => wanted.has(p));
+    if (to === 'latest') {
+      warnings.push(
+        'The end is looked up again when the change runs, so records that arrive until then are skipped too.',
+      );
+    }
+    const placeOf = (m: Move) => (input.topic ? String(m.partition) : key(m.topic, m.partition));
     return {
       plan: {
-        title: `Reset ${input.group} on ${input.topic}`,
-        changes: [...wanted].map(([p, offset]) => ({
-          what: `partition ${p}`,
-          before: before.get(p)?.toString() ?? null,
-          after: String(offset),
+        title: `Reset ${input.group} on ${names.length > 3 ? count(names.length, 'topic') : names.join(', ')}`,
+        changes: moves.map(m => ({
+          what: input.topic ? `partition ${m.partition}` : key(m.topic, m.partition),
+          before: m.before?.toString() ?? null,
+          after: String(m.after),
         })),
         ...(skipped
           ? { losses: [`${count(skipped, 'record')} will never be processed by this group.`] }
@@ -509,8 +674,8 @@ export const alterGroupOffsets = write({
                 tool: 'kafka_alter_group_offsets',
                 arguments: {
                   group: input.group,
-                  topic: input.topic,
-                  offsets: Object.fromEntries(known.map(([p, o]) => [String(p), String(o)])),
+                  ...(input.topic ? { topic: input.topic } : {}),
+                  offsets: Object.fromEntries(known.map(m => [placeOf(m), String(m.before)])),
                 },
               },
             }
@@ -521,16 +686,20 @@ export const alterGroupOffsets = write({
       },
       // "latest" moves while an approval is pending. What was approved is the committed position it starts from.
       binds: {
-        topicId: target.topicId,
+        topics: names.map(name => found.get(name)!.topicId),
         type: group.isNew ? 'new' : group.type,
-        before: [...before].sort((a, b) => a[0] - b[0]),
-        ...(to === 'latest' ? {} : { wanted: [...wanted] }),
+        moves: moves.map(m => [m.topic, m.partition, m.before, ...(to === 'latest' ? [] : [m.after])]),
       },
-      state: { group, wanted },
+      state: { group, moves },
     };
   },
   apply: async ({ kafka, writer }, input, { state }) => {
-    const { group, wanted } = state;
+    const { group, moves } = state;
+    const byTopic = [...Map.groupBy(moves, m => m.topic)];
+    const options = {
+      node: writer.coordinatorOf('GROUP', input.group),
+      operation: `resetting ${input.group}`,
+    };
     if (group.type === 'share') {
       const response = await writer.call<{
         errorCode: number;
@@ -540,19 +709,14 @@ export const alterGroupOffsets = write({
         'AlterShareGroupOffsets',
         [
           input.group,
-          [
-            {
-              topicName: input.topic,
-              partitions: [...wanted].map(([partitionIndex, startOffset]) => ({
-                partitionIndex,
-                startOffset,
-              })),
-            },
-          ],
+          byTopic.map(([topicName, list]) => ({
+            topicName,
+            partitions: list.map(m => ({ partitionIndex: m.partition, startOffset: m.after })),
+          })),
         ],
-        { node: writer.coordinatorOf('GROUP', input.group), operation: `resetting ${input.group}` },
+        options,
       );
-      check(response.errorCode, response.errorMessage, `resetting ${input.group}`);
+      check(response.errorCode, response.errorMessage, options.operation);
     } else {
       await writer.call(
         'OffsetCommit',
@@ -561,34 +725,40 @@ export const alterGroupOffsets = write({
           -1,
           '',
           null,
-          [
-            {
-              name: input.topic,
-              partitions: [...wanted].map(([partitionIndex, committedOffset]) => ({
-                partitionIndex,
-                committedOffset,
-                committedLeaderEpoch: -1,
-                committedMetadata: '',
-              })),
-            },
-          ],
+          byTopic.map(([name, list]) => ({
+            name,
+            partitions: list.map(m => ({
+              partitionIndex: m.partition,
+              committedOffset: m.after,
+              committedLeaderEpoch: -1,
+              committedMetadata: '',
+            })),
+          })),
         ],
-        { node: writer.coordinatorOf('GROUP', input.group), operation: `resetting ${input.group}` },
+        options,
       );
     }
     const done = await until(async () => {
-      const now = await positions(kafka, group);
-      return [...wanted].every(([p, offset]) =>
-        now.some(c => c.topic === input.topic && c.partition === p && c.committed === offset),
-      );
+      const now = new Map((await positions(kafka, group)).map(c => [key(c.topic, c.partition), c.committed]));
+      return moves.every(m => now.get(key(m.topic, m.partition)) === m.after);
     });
     return {
       status: done ? 'verified' : 'accepted_pending',
-      summary: `Offsets of ${input.group} on ${input.topic} ${done ? 'were read back and match the plan' : 'were accepted but do not show yet'}.`,
-      data: { offsets: [...wanted].map(([partition, offset]) => ({ partition, offset })) },
+      summary: `Offsets of ${input.group} on ${byTopic.length === 1 ? moves[0]!.topic : count(byTopic.length, 'topic')} ${done ? 'were read back and match the plan' : 'were accepted but do not show yet'}.`,
+      data: { offsets: moves.map(m => ({ topic: m.topic, partition: m.partition, offset: m.after })) },
     };
   },
 });
+
+/** Topics that the call itself names. */
+const topicsNamed = (input: { topic?: string | undefined; offsets?: Record<string, string> | undefined }) =>
+  input.topic
+    ? [input.topic]
+    : [
+        ...new Set(
+          Object.keys(input.offsets ?? {}).flatMap(p => (p.includes('/') ? [p.split('/')[0]!] : [])),
+        ),
+      ].sort();
 
 export const deleteGroupOffsets = write({
   name: 'kafka_delete_group_offsets',

@@ -31,6 +31,24 @@ describe('cluster', () => {
     expect(health).toMatchObject({ status: 'healthy', problems: [], brokers: { up: [1, 2, 3], down: [] } });
   });
 
+  it('names feature levels the way releases are named, and shows every disk', async () => {
+    const { features } = await gateway.ok(admin, 'kafka_describe_cluster');
+    const { release } = features.find((f: { name: string }) => f.name === 'metadata.version');
+    expect(release).toMatch(/^4\.\d-IV\d$/);
+    const { disks } = await gateway.ok(admin, 'kafka_check_health');
+    expect(disks.map((d: { broker: number }) => d.broker).sort()).toEqual([1, 2, 3]);
+    for (const disk of disks) expect(disk).toMatchObject({ online: true, free_percent: expect.any(Number) });
+  });
+
+  it('shows every replica of one topic', async () => {
+    const { brokers } = await gateway.ok(admin, 'kafka_describe_log_dirs', { topic: 'orders.created' });
+    const replicas = brokers.flatMap((b: any) => b.directories.flatMap((d: any) => d.replicas));
+    const { topics } = await gateway.ok(admin, 'kafka_describe_topics', { topics: ['orders.created'] });
+    const expected = topics[0].partitions.reduce((n: number, p: any) => n + p.replicas.length, 0);
+    expect(replicas).toHaveLength(expected);
+    expect(replicas[0]).toMatchObject({ bytes: expect.any(Number), behind: 0 });
+  });
+
   it('shows disk use per broker', async () => {
     const { brokers } = await gateway.ok(admin, 'kafka_describe_log_dirs', { brokers: [1], top: 3 });
     expect(brokers).toHaveLength(1);
@@ -89,8 +107,12 @@ describe('topic life cycle', () => {
       set: { 'retention.ms': '60000', 'min.insync.replicas': '3' },
     });
     expect(changed.status).toBe('verified');
-    expect(changed.plan.losses[0]).toContain('retention.ms');
-    expect(changed.plan.warnings[0]).toContain('one stopped broker blocks writes');
+    // The topic is empty, so a shorter retention loses nothing.
+    expect(changed.plan.losses ?? []).toEqual([]);
+    expect(changed.plan.warnings).toEqual([
+      expect.stringContaining('No record is older'),
+      expect.stringContaining('one stopped broker blocks writes'),
+    ]);
     const { tool, arguments: back } = changed.plan.rollback;
     expect(back).toEqual({ topic: name, set: { 'retention.ms': '3600000' }, reset: ['min.insync.replicas'] });
     expect((await gateway.ok(admin, tool, back)).status).toBe('verified');
@@ -130,6 +152,54 @@ describe('topic life cycle', () => {
     ).toContain('only do harm');
   });
 
+  it('empties a broker of one topic, and says how to undo it', async () => {
+    const drained = unique('test.drain');
+    const before = { 0: [1, 2], 1: [2, 3], 2: [3, 1] };
+    await gateway.ok(admin, 'kafka_create_topic', { topic: drained, assignment: Object.values(before) });
+    const input = { topic: drained, drain: [1] };
+    const moved = await gateway.approved(admin, 'kafka_reassign_partitions', input);
+    expect(moved).toMatchObject({
+      status: 'verified',
+      plan: {
+        title: 'Move 2 partitions off broker 1',
+        changes: [
+          { what: 'partition 0', before: '1, 2', after: '3, 2' },
+          { what: 'partition 2', before: '3, 1', after: '3, 2' },
+        ],
+        rollback: { arguments: { topic: drained, replicas: { '0': [1, 2], '2': [3, 1] } } },
+      },
+    });
+    const again = await gateway.refused(admin, 'kafka_reassign_partitions', input);
+    expect(again.message).toContain('holds nothing');
+    await gateway.approved(admin, 'kafka_delete_topic', { topic: drained });
+  });
+
+  it('refuses to empty a broker when there is no room for the copies, or a topic is out of reach', async () => {
+    const full = await gateway.refused(admin, 'kafka_reassign_partitions', { drain: [1] });
+    expect(full.message).toContain('not enough other brokers');
+    const few = gateway.caller('Few', [allow(['topics.*'], ['topic:test.*'])]);
+    const own = unique('test.drain-own');
+    await gateway.ok(admin, 'kafka_create_topic', { topic: own, assignment: [[1]] });
+    const denied = await gateway.refused(few, 'kafka_reassign_partitions', {
+      topic: 'orders.created',
+      drain: [1],
+    });
+    expect(denied.code).toBe('denied');
+    expect(
+      (await gateway.ok(few, 'kafka_reassign_partitions', { topic: own, drain: [1], dry_run: true })).status,
+    ).toBe('dry_run');
+    await gateway.approved(admin, 'kafka_delete_topic', { topic: own });
+  });
+
+  it('takes exactly one of the ways to move partitions', async () => {
+    const both = await gateway.refused(admin, 'kafka_reassign_partitions', {
+      topic: name,
+      drain: [1],
+      cancel: [0],
+    });
+    expect(both.message).toContain('exactly one of');
+  });
+
   it('refuses reassignments that would silently change durability', async () => {
     const error = await gateway.refused(admin, 'kafka_reassign_partitions', {
       topic: name,
@@ -148,6 +218,27 @@ describe('topic life cycle', () => {
     expect((await gateway.refused(admin, 'kafka_move_log_dirs', { ...input, path: '/tmp' })).code).toBe(
       'precondition_failed',
     );
+  });
+
+  it('counts what a shorter retention deletes, and names who has not read it', async () => {
+    const plan = async (topic: string, hours: number) =>
+      (
+        await gateway.ok(admin, 'kafka_alter_topic_configs', {
+          topic,
+          set: { 'retention.ms': String(hours * 3_600_000) },
+          dry_run: true,
+        })
+      ).plan;
+    const day = await plan('orders.created', 24);
+    const [, old] = /^About ([\d,]+) records of 1,200/.exec(day.losses[0])!;
+    const { partitions } = await gateway.ok(admin, 'kafka_get_offsets', {
+      topic: 'orders.created',
+      at: new Date(Date.now() - 24 * 3_600_000).toISOString(),
+    });
+    const kept = partitions.reduce((n: number, p: { offset: number }) => n + p.offset, 0);
+    expect(Math.abs(Number(old!.replace(',', '')) - kept)).toBeLessThan(5);
+    const hour = await plan('orders.created', 1);
+    expect(hour.warnings.join(' ')).toMatch(/billing-service has not read \d+ records of them yet/);
   });
 
   it('finds offsets by position, time and leader epoch', async () => {

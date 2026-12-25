@@ -63,6 +63,23 @@ describe('ACLs', () => {
     expect((await gateway.ok(admin, 'kafka_list_acls', { principal: user })).acls).toEqual([]);
   });
 
+  it('finds the rules that apply, not only those that name the thing', async () => {
+    const app = `User:${unique('app')}`;
+    await gateway.approved(admin, 'kafka_create_acls', { acls: [{ ...acl, principal: app }] });
+    const who = async (input: object) =>
+      (await gateway.ok(admin, 'kafka_list_acls', { resource_type: 'topic', ...input })).acls.map(
+        (a: { principal: string }) => a.principal,
+      );
+    expect(await who({ resource_name: 'orders.created', operation: 'read' })).toContain(app);
+    // Who may read may also describe.
+    expect(await who({ resource_name: 'orders.created', operation: 'describe' })).toContain(app);
+    expect(await who({ resource_name: 'orders.created', operation: 'write' })).not.toContain(app);
+    expect(await who({ resource_name: 'payments.settled', operation: 'read' })).not.toContain(app);
+    expect(await who({ resource_name: 'orders.created', exact: true })).not.toContain(app);
+    expect(await who({ resource_name: 'orders.', exact: true })).toContain(app);
+    await gateway.approved(admin, 'kafka_delete_acls', { acls: [{ ...acl, principal: app }] });
+  });
+
   it.each([
     ['the gateway itself', { ...acl, principal: 'User:gateway-reader' }],
     ['the bootstrap administrator', { ...acl, principal: 'User:platform-admin' }],
@@ -169,6 +186,23 @@ describe('delegation tokens', () => {
     });
     expect(self.code).toBe('denied');
   });
+});
+
+it('says beforehand that Kafka lets nobody else expire a token', async () => {
+  const kafka = gateway.pool.kafka(gateway.pool.clusters[0]!, 'admin');
+  const { tokenId: id, hmac } = await kafka.call<{ tokenId: string; hmac: Buffer }>(
+    'CreateDelegationToken',
+    ['User', unique('export'), [], 3_600_000n],
+    { operation: 'creating a token that has no renewer' },
+  );
+  const refused = await eventually(async () => {
+    const error = await gateway.refused(admin, 'kafka_manage_delegation_token', { change: 'expire', id });
+    return !error.message.includes('no delegation token') && error;
+  });
+  expect(refused.message).toContain('neither');
+  expect(refused.next).toMatchObject({ hint: expect.stringContaining('kafka_create_acls') });
+  // It ends by itself after an hour.
+  hmac.fill(0);
 });
 
 describe('quotas', () => {

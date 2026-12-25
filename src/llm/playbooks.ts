@@ -73,7 +73,7 @@ function* named(question: string, kind: 'topic' | 'group'): Part<string | undefi
 function* outcome(answer: any, doing: string): Script {
   if (yield* failed(answer, doing)) return;
   const { status, summary, change_request: request, plan } = answer;
-  if (status === 'approval_required') {
+  if (request && ['approval_required', 'confirmation_required'].includes(status)) {
     yield* say(
       `**Nothing has changed yet.** ${plan.title} waits for ${request.requires === 'approval' ? 'another person' : 'your confirmation'}: [open the request](${request.url}).`,
       `It expires ${new Date(request.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}. Ask me again once it is approved, and I will apply exactly this change.`,
@@ -114,8 +114,8 @@ const health: Playbook = {
             ? `${n(report.reassignments_running, 'partition move')} still running.`
             : 'No partition is being moved.',
         ]),
-        report.not_on_preferred_leader > 0 &&
-          `${n(report.not_on_preferred_leader, 'partition')} not on the preferred leader. That is harmless, and usually fixes itself within minutes of a broker restart.`,
+        report.not_on_preferred_leader.count > 0 &&
+          `${n(report.not_on_preferred_leader.count, 'partition')} not on the preferred leader. That is harmless, and usually fixes itself within minutes of a broker restart.`,
       );
       return;
     }

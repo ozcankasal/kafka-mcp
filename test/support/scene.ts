@@ -5,6 +5,7 @@ import { eventually, type TestGateway } from './harness.ts';
 /** Examples that cannot run, and why. */
 export const NOT_IN_A_HEALTHY_CLUSTER: Record<string, string> = {
   kafka_unregister_node: 'There is no node to remove while all of them run.',
+  kafka_abort_hanging_transaction: 'Kafka 4 leaves no transaction without a coordinator by itself.',
   kafka_alter_quorum_voters: 'The example adds a fourth controller, which is not running.',
 };
 
@@ -53,7 +54,14 @@ export async function setTheScene(gateway: TestGateway, admin: Caller): Promise<
   };
   await close();
 
-  await make('kafka_create_topic', { topic: scratch, partitions: 3, replication: 3 });
+  await make('kafka_create_topic', {
+    topic: scratch,
+    assignment: [
+      [1, 2, 3],
+      [2, 3, 1],
+      [3, 1, 2],
+    ],
+  });
   await make('kafka_produce_records', {
     topic: scratch,
     records: Array.from({ length: 12 }, (_, i) => ({ key: `order-${i}`, value: { id: `order-${i}` } })),
@@ -82,7 +90,7 @@ export async function setTheScene(gateway: TestGateway, admin: Caller): Promise<
     ),
     ...subjects.map(subject => make('kafka_register_schema', { subject, schema: schema('id', 'status') })),
   ]);
-  const { producerId } = await openTransaction(
+  await openTransaction(
     gateway.pool.kafka(gateway.pool.clusters[0]!, 'operator'),
     scratch,
     'still open',
@@ -90,9 +98,7 @@ export async function setTheScene(gateway: TestGateway, admin: Caller): Promise<
     600_000,
   );
   // Another order of the same replicas makes another one the preferred leader. The leader stays.
-  const { topics } = await gateway.ok(admin, 'kafka_describe_topics', { topics: [scratch] });
-  const [first, ...others] = topics[0].partitions[0].replicas;
-  await make('kafka_reassign_partitions', { topic: scratch, replicas: { 0: [...others, first] } });
+  await make('kafka_reassign_partitions', { topic: scratch, replicas: { 0: [2, 3, 1] } });
   const member = await startConsumer('shipping-service', 'orders.shipped', {
     groupInstanceId: 'shipping-pod-3',
   });
@@ -110,7 +116,6 @@ export async function setTheScene(gateway: TestGateway, admin: Caller): Promise<
   return {
     input: (name, example) => {
       if (name === 'kafka_get_change_request') return { ...example, id: change_request.id };
-      if (name === 'kafka_abort_hanging_transaction') return { ...example, producer_id: String(producerId) };
       return example;
     },
     close: async () => {

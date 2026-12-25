@@ -134,10 +134,10 @@ export const getSchema = read({
       ({ subject, version } = readable);
     }
     const at = ['subjects', subject!, 'versions'];
-    const [found, versions, config, using] = await Promise.all([
+    const [found, versions, rule, using] = await Promise.all([
       rest.get<Registered>([...at, String(version)]),
       rest.get<number[]>(at),
-      rest.find<{ compatibilityLevel: string }>(['config', subject!], { defaultToGlobal: true }),
+      ruleOf(context, 'config', [subject!]),
       rest.find<number[]>([...at, String(version), 'referencedby']).catch(() => undefined),
     ]);
     return {
@@ -149,7 +149,8 @@ export const getSchema = read({
       references: found.references ?? [],
       referenced_by: using ?? [],
       versions,
-      compatibility: config?.compatibilityLevel ?? null,
+      compatibility: rule.effective,
+      compatibility_from: rule.own === undefined ? 'registry' : 'subject',
     };
   },
 });
@@ -237,11 +238,26 @@ export const registerSchema = write({
   },
 });
 
+/** The rule of a subject itself, or undefined when it follows the whole registry. */
+async function ruleOf(context: ReadContext, what: 'config' | 'mode', scope: string[]) {
+  type Rule = { compatibilityLevel?: string; mode?: string };
+  const rest = context.schemas();
+  const own = await rest.find<Rule>([what, ...scope]).catch(error => {
+    // The registry has a code of its own for "this subject has no rule".
+    if (scope.length && error instanceof GatewayError && error.code === 'not_found_or_denied')
+      return undefined;
+    throw error;
+  });
+  const effective = own ?? (await rest.find<Rule>([what]));
+  const value = (rule: Rule | undefined) => rule?.compatibilityLevel ?? rule?.mode;
+  return { own: value(own), effective: value(effective) ?? null };
+}
+
 export const setSchemaCompatibility = write({
   name: 'kafka_set_schema_compatibility',
   title: 'Change schema rules',
   description:
-    'Change the compatibility level or the mode of one subject, or of the whole registry when no subject is given.',
+    'Change the compatibility level or the mode of one subject, or of the whole registry when no subject is given. INHERIT makes a subject follow the registry again.',
   toolset: 'schemas',
   action: 'schemas.compatibility.alter',
   identity: 'none',
@@ -250,8 +266,8 @@ export const setSchemaCompatibility = write({
   risky: input => input.subject === undefined || input.level === 'NONE' || input.mode !== undefined,
   input: z.object({
     subject: subjectName.optional(),
-    level: z.enum(LEVELS).optional(),
-    mode: z.enum(MODES).optional(),
+    level: z.enum([...LEVELS, 'INHERIT']).optional(),
+    mode: z.enum([...MODES, 'INHERIT']).optional(),
   }),
   example: { subject: 'orders.created-value', level: 'FULL_TRANSITIVE' },
   needs: input => [
@@ -261,38 +277,67 @@ export const setSchemaCompatibility = write({
   ],
   plan: async (context, input) => {
     precondition(input.level !== undefined || input.mode !== undefined, 'Give a level, a mode or both.');
-    const rest = context.schemas();
+    precondition(
+      input.subject !== undefined || (input.level !== 'INHERIT' && input.mode !== 'INHERIT'),
+      'Only a subject can inherit. The registry is what it inherits from.',
+    );
     const scope = input.subject === undefined ? [] : [input.subject];
-    const [config, mode] = await Promise.all([
-      rest.find<{ compatibilityLevel: string }>(['config', ...scope], { defaultToGlobal: true }),
-      input.mode ? rest.find<{ mode: string }>(['mode', ...scope], { defaultToGlobal: true }) : undefined,
-    ]);
-    const before = config?.compatibilityLevel ?? null;
+    const level = await ruleOf(context, 'config', scope);
+    const mode = await ruleOf(context, 'mode', scope);
+    const registry = {
+      level: (await ruleOf(context, 'config', [])).effective,
+      mode: (await ruleOf(context, 'mode', [])).effective,
+    };
+    const from = (rule: typeof level) =>
+      rule.effective && rule.own === undefined && scope.length
+        ? `${rule.effective} (from the registry)`
+        : rule.effective;
+    const to = (wanted: string, inherited: string | null) =>
+      wanted === 'INHERIT' ? `${inherited ?? 'whatever applies'} (from the registry)` : wanted;
+    const undo = (rule: typeof level) =>
+      rule.own ?? (scope.length ? 'INHERIT' : (rule.effective ?? undefined));
     return {
       plan: {
         title: `Change schema rules of ${input.subject ?? 'the whole registry'}`,
         changes: [
-          ...(input.level ? [{ what: 'compatibility', before, after: input.level }] : []),
-          ...(input.mode ? [{ what: 'mode', before: mode?.mode ?? null, after: input.mode }] : []),
+          ...(input.level
+            ? [{ what: 'compatibility', before: from(level), after: to(input.level, registry.level) }]
+            : []),
+          ...(input.mode ? [{ what: 'mode', before: from(mode), after: to(input.mode, registry.mode) }] : []),
         ],
         warnings: [
           ...(input.level === 'NONE' ? ['Producers can register schemas that break every consumer.'] : []),
           ...(input.mode === 'READONLY' ? ['Nobody can register schemas until this is changed back.'] : []),
         ],
+        rollback: {
+          tool: 'kafka_set_schema_compatibility',
+          arguments: {
+            ...(input.subject === undefined ? {} : { subject: input.subject }),
+            ...(input.level ? { level: undo(level) } : {}),
+            ...(input.mode ? { mode: undo(mode) } : {}),
+          },
+        },
         validated_by: 'gateway' as const,
       },
-      binds: { before, mode: mode?.mode ?? null },
+      binds: { level, mode: input.mode ? mode : null },
       state: scope,
     };
   },
   apply: async (context, input, { state: scope }) => {
     const rest = context.schemasWriter();
-    if (input.level) await rest.send('PUT', ['config', ...scope], { body: { compatibility: input.level } });
-    if (input.mode) await rest.send('PUT', ['mode', ...scope], { body: { mode: input.mode } });
-    const now = await context
-      .schemas()
-      .find<{ compatibilityLevel: string }>(['config', ...scope], { defaultToGlobal: true });
-    const done = !input.level || now?.compatibilityLevel === input.level;
+    const set = async (what: 'config' | 'mode', value: string | undefined) => {
+      if (value === undefined) return true;
+      const path = [what, ...scope];
+      // 404: it had no rule of its own already.
+      if (value === 'INHERIT') await rest.send('DELETE', path, { accept: [404] });
+      else
+        await rest.send('PUT', path, {
+          body: what === 'config' ? { compatibility: value } : { mode: value },
+        });
+      const now = await ruleOf(context, what, scope);
+      return value === 'INHERIT' ? now.own === undefined : now.own === value;
+    };
+    const done = [await set('config', input.level), await set('mode', input.mode)].every(Boolean);
     return {
       status: done ? 'verified' : 'accepted_pending',
       summary: `Rules of ${input.subject ?? 'the registry'} ${done ? 'were read back and match' : 'were accepted'}.`,

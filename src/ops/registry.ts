@@ -46,6 +46,7 @@ const ALL: Operation[] = [
   transactions.listTransactions,
   transactions.describeTransactions,
   transactions.describeProducers,
+  transactions.findHangingTransactions,
   transactions.abortTransaction,
   transactions.abortHangingTransaction,
   security.listAcls,

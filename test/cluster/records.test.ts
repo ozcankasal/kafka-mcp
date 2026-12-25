@@ -151,6 +151,45 @@ describe('reading', () => {
     expect(page.note).toContain('100');
   });
 
+  it('says that a limit cut something off only when it did', async () => {
+    expect((await read(analyst, { topic: 'customers.profile', from: 'oldest', limit: 10_000 })).note).toBe(
+      undefined,
+    );
+  });
+
+  it('returns only the wanted fields', async () => {
+    const { records } = await read(admin, { topic: 'orders.created', limit: 3, fields: ['id', 'nope'] });
+    for (const r of records) expect(Object.keys(r.value)).toEqual(['id']);
+  });
+
+  it('counts by a field instead of returning records', async () => {
+    const by = (field: string, extra: object = {}) =>
+      read(admin, { topic: 'orders.created', from: 'oldest', count_by: field, ...extra });
+    const status = await by('status');
+    expect(status).toMatchObject({ count_by: 'status', total: 1_200 });
+    expect(status.records).toBeUndefined();
+    expect(status.counts.reduce((n: number, c: { records: number }) => n + c.records, 0)).toBe(1_200);
+    const rejected = status.counts.find((c: { value: string }) => c.value === 'rejected').records;
+    expect((await by('status', { where: { field: 'status', equals: 'rejected' } })).total).toBe(rejected);
+    expect((await by('id')).other_values).toBe(1_150);
+    expect(await by('nope')).toMatchObject({ counts: [], without_field: 1_200 });
+  });
+
+  it('misses nothing when one answer of a broker is too small for all partitions', async () => {
+    const big = unique('test.big');
+    await gateway.ok(admin, 'kafka_create_topic', { topic: big, assignment: Array(8).fill([1]) });
+    // Eight partitions of 900 KB on one broker, which answers with at most 4 MiB at a time.
+    const text = 'x'.repeat(900_000);
+    for (let partition = 0; partition < 8; partition++) {
+      const records = [{ partition, value: { partition, text } }];
+      await gateway.ok(admin, 'kafka_produce_records', { topic: big, records });
+    }
+    const all = await read(admin, { topic: big, from: 'oldest', count_by: 'partition' });
+    expect(all.total).toBe(8);
+    expect(all.counts.map((c: { value: number }) => c.value).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    await gateway.approved(admin, 'kafka_delete_topic', { topic: big });
+  });
+
   it('moves no offset and joins no group', async () => {
     const lag = async () =>
       (await gateway.ok(admin, 'kafka_describe_groups', { groups: ['billing-service'] })).groups[0].total_lag;
@@ -201,12 +240,37 @@ describe('personal data', () => {
     expect(JSON.stringify(gateway.audit.query({}))).not.toContain('ada.0@example.com');
   });
 
+  it('explains why a masked field cannot be compared, and compares hashes', async () => {
+    const find = (equals: string) =>
+      read(analyst, {
+        topic: 'customers.profile',
+        from: 'oldest',
+        limit: 100,
+        where: { field: 'email', equals },
+      });
+    const nothing = await find('ada.0@example.com');
+    expect(nothing).toMatchObject({ returned: 0, note: expect.stringContaining('"email" is masked in') });
+    const { records } = await read(analyst, { topic: 'customers.profile', from: 'oldest', limit: 1 });
+    expect((await find(records[0].value.email)).returned).toBeGreaterThan(0);
+  });
+
+  it('is counted by hash, so equal values can be found without seeing one', async () => {
+    const page = await read(analyst, { topic: 'customers.profile', from: 'oldest', count_by: 'email' });
+    expect(page.counts).toHaveLength(36);
+    expect(page.counts[0]).toEqual({ value: expect.stringMatching(/^hash:/), records: 2 });
+    expect(JSON.stringify(page)).not.toMatch(raw);
+  });
+
   it('is readable only with the explicit permission, which no wildcard includes', async () => {
     expect(JSON.stringify(await read(admin, { topic: 'customers.profile', limit: 5 }))).not.toMatch(raw);
     const officer = gateway.caller('Data Officer', [
       allow(['records.read', 'records.read_unmasked'], ['topic:customers.*']),
     ]);
     expect(JSON.stringify(await read(officer, { topic: 'customers.profile', limit: 5 }))).toMatch(raw);
+    // The assistant passes on what it reads to a model provider, so it never gets more than masked records.
+    const assistant = await read({ ...officer, via: 'assistant' }, { topic: 'customers.profile', limit: 5 });
+    expect(JSON.stringify(assistant)).not.toMatch(raw);
+    expect(assistant.masking_note).toContain('hidden from the assistant');
   });
 });
 
@@ -244,6 +308,33 @@ describe('share groups', () => {
       (await gateway.approved(admin, 'kafka_delete_group_offsets', { group, topic: queue })).status,
     ).toBe('verified');
     expect((await gateway.approved(admin, 'kafka_delete_group', { group })).status).toBe('verified');
+    await gateway.approved(admin, 'kafka_delete_topic', { topic: queue });
+  });
+
+  it('finds the records of a queue wherever they are', async () => {
+    const queue = unique('test.queue');
+    const group = unique('test-workers');
+    // One partition per broker, and only the last one has anything.
+    await gateway.ok(admin, 'kafka_create_topic', { topic: queue, assignment: [[1], [2], [3]] });
+    await gateway.approved(admin, 'kafka_alter_cluster_configs', {
+      type: 'group',
+      name: group,
+      set: { 'share.auto.offset.reset': 'earliest' },
+    });
+    for (const partition of [2, 0]) {
+      await gateway.ok(admin, 'kafka_produce_records', {
+        topic: queue,
+        records: [{ partition, value: 'x' }],
+      });
+      const { result } = await gateway.ok(admin, 'kafka_consume_shared', {
+        group,
+        topic: queue,
+        limit: 5,
+        settle: 'accept',
+      });
+      expect(result.records.map((r: { partition: number }) => r.partition)).toEqual([partition]);
+    }
+    await gateway.approved(admin, 'kafka_delete_group', { group });
     await gateway.approved(admin, 'kafka_delete_topic', { topic: queue });
   });
 });

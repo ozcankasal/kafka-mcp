@@ -54,7 +54,8 @@ const operator = (user: string): Entry[] => [
 /** Cluster-level changes. Not a super user, and no right to read or write a single record. */
 const admin = (user: string): Entry[] => [
   ['ALLOW', user, 'CLUSTER', 'kafka-cluster', ['ALTER', 'ALTER_CONFIGS', 'DESCRIBE', 'DESCRIBE_CONFIGS']],
-  ['ALLOW', user, 'TOPIC', '*', ['DESCRIBE', 'DESCRIBE_CONFIGS', 'ALTER']],
+  // ALTER_CONFIGS is for the throttle of a move, which Kafka keeps in the settings of the topic.
+  ['ALLOW', user, 'TOPIC', '*', ['DESCRIBE', 'DESCRIBE_CONFIGS', 'ALTER', 'ALTER_CONFIGS']],
   ['ALLOW', user, 'GROUP', '*', ['DESCRIBE', 'DESCRIBE_CONFIGS', 'ALTER_CONFIGS']],
   ['ALLOW', user, 'USER', '*', ['CREATE_TOKENS', 'DESCRIBE_TOKENS']],
   // A token for one of these would be a way around everything above.

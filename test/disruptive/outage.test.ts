@@ -55,6 +55,10 @@ describe('one broker stops', () => {
     expect(health.status).toBe('degraded');
     expect(health.problems[0]).toBe('Broker 3 is not answering.');
     expect(health.leaderless.count).toBe(0);
+    // Topics with three copies and a minimum of two have none to spare now.
+    expect(health.at_min_isr.count).toBeGreaterThan(0);
+    expect(health.below_min_isr.count).toBe(0);
+    expect(health.problems.join(' ')).toContain('one more lost replica blocks producers');
     const affected = health.under_replicated.partitions.filter((p: any) => p.topic === topic);
     expect(affected.length).toBeGreaterThan(0);
     for (const partition of affected) expect(partition.in_sync).not.toContain(3);
@@ -71,7 +75,8 @@ describe('one broker stops', () => {
       const now = await deniz('kafka_check_health');
       return now.status === 'healthy' && now;
     }, 80_000);
-    expect(health.brokers).toEqual({ up: [1, 2, 3], down: [] });
+    // The spare node may be there or not.
+    expect(health.brokers).toMatchObject({ up: expect.arrayContaining([1, 2, 3]), down: [] });
   });
 
   it('gives complete answers and loses no write while the broker takes its partitions back', async () => {
@@ -102,7 +107,7 @@ describe('one broker stops', () => {
         sent += PARTITIONS;
       }),
     ]);
-    const away = async () => (await gateway.ok(admin, 'kafka_check_health')).not_on_preferred_leader;
+    const away = async () => (await gateway.ok(admin, 'kafka_check_health')).not_on_preferred_leader.count;
     try {
       const before = await away();
       for (const topic of ['__consumer_offsets', busy]) {
@@ -115,6 +120,14 @@ describe('one broker stops', () => {
     }
     await work;
     expect(answers).toBeGreaterThan(50);
+
+    // The rest of the cluster, with one call.
+    expect((await gateway.ok(admin, 'kafka_elect_leaders')).status).toBe('verified');
+    await eventually(async () => {
+      const { not_on_preferred_leader: left } = await gateway.ok(admin, 'kafka_check_health');
+      // Internal topics are out of reach for a role that does not name them.
+      return left.partitions.length === 0;
+    });
 
     const seen: number[] = [];
     let cursor: string | undefined;

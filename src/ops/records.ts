@@ -80,7 +80,9 @@ export const readRecords = read({
   input: z.object({
     topic: topicName,
     from: z
-      .union([z.enum(['newest', 'oldest']), z.iso.datetime({ offset: true }), z.string().regex(/^\d+$/)])
+      .union([z.enum(['newest', 'oldest']), z.iso.datetime({ offset: true }), z.string().regex(/^\d+$/)], {
+        error: 'use newest, oldest, an offset, or a time such as 2026-12-24T18:00:00Z',
+      })
       .default('newest')
       .describe(
         'newest = the last records. Or oldest, an ISO time, or an offset together with one partition.',
@@ -96,7 +98,22 @@ export const readRecords = read({
     where: z
       .object({ field: z.string().min(1), equals: z.union([z.string(), z.number(), z.boolean(), z.null()]) })
       .optional()
-      .describe('Only JSON values where this dotted field has this value. Masked fields cannot be used.'),
+      .describe(
+        'Only JSON values where this dotted field has this value. Compared with what you see, so a masked value matches its hash, not the original.',
+      ),
+    fields: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(30)
+      .optional()
+      .describe('Return only these dotted fields of JSON values.'),
+    count_by: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Count records by this dotted field instead of returning them. Covers up to 20,000 records: the newest, or those since from.',
+      ),
     uncommitted: z.boolean().default(false).describe('Include records of open and aborted transactions.'),
     cursor: z.string().optional().describe('next_cursor of the previous call, to continue reading forward.'),
   }),
@@ -132,6 +149,7 @@ export const readRecords = read({
     );
     const end = (p: number) => ends.get(key(input.topic, p))!.offset;
 
+    const counting = input.count_by !== undefined;
     const start = new Map<number, bigint>();
     const newest = input.cursor === undefined && input.from === 'newest';
     if (input.cursor !== undefined) {
@@ -152,7 +170,13 @@ export const readRecords = read({
       }
     } else {
       // With a filter, look further back than the number of records asked for.
-      const back = BigInt(input.contains || input.where ? Math.max(limit, 2_000) : limit);
+      const back = BigInt(
+        counting
+          ? Math.ceil(SCAN_LIMIT / partitions.length)
+          : input.contains || input.where
+            ? Math.max(limit, 2_000)
+            : limit,
+      );
       for (const p of partitions) start.set(p, newest ? end(p) - back : 0n);
     }
     for (const p of partitions) {
@@ -163,6 +187,8 @@ export const readRecords = read({
     const matches = matcher(input.contains, input.where);
     const scan = new Scanner(kafka, target, start, end, isolation, context.limits.max_bytes);
     const picked: { record: FoundRecord; view: ReturnType<typeof visibleRecord> }[] = [];
+    const tally = new Tally();
+    let incomparable = 0;
     let scanned = 0;
     let bytes = 0;
     let stopped: string | undefined;
@@ -170,7 +196,12 @@ export const readRecords = read({
     for await (const record of scan.records()) {
       scanned++;
       const view = visibleRecord(record, masker);
-      if (matches(view)) {
+      if (input.where && view.masked_by && isMasked(fieldOf(view.value, input.where.field))) incomparable++;
+      if (!matches(view)) {
+        // Not what was asked for.
+      } else if (counting) {
+        tally.add(fieldOf(view.value, input.count_by!), record.timestamp);
+      } else {
         bytes += record.size;
         if (bytes > context.limits.max_bytes && picked.length > 0) {
           scan.unread(record);
@@ -193,14 +224,31 @@ export const readRecords = read({
     }
     const positions = scan.positions();
     const more = !newest && partitions.some(p => (positions.get(p) ?? 0n) < end(p));
+    const notes = [
+      ...(!counting && input.limit > limit && picked.length === limit
+        ? [`Limited to ${limit} records by your permissions or the gateway.`]
+        : []),
+      ...(incomparable && picked.length + tally.total === 0
+        ? [
+            `"${input.where!.field}" is masked in ${count(incomparable, 'record')}, so it cannot be compared with a real value. Use the hash that you see, if there is one.`,
+          ]
+        : []),
+      ...(counting && newest && partitions.some(p => start.get(p)! > limits.get(p)!.earliest)
+        ? ['There are older records that were not counted. Use from to choose the time.']
+        : []),
+    ];
+    const fields = input.fields;
     return {
       topic: input.topic,
-      records: picked.map(p => p.view),
-      returned: picked.length,
+      ...(counting
+        ? tally.result(input.count_by!)
+        : {
+            records: picked.map(p => (fields ? { ...p.view, value: pick(p.view.value, fields) } : p.view)),
+            returned: picked.length,
+          }),
       scanned,
-      ...(input.limit > limit
-        ? { note: `Limited to ${limit} records by your permissions or the gateway.` }
-        : {}),
+      ...(picked.some(p => p.view.masked_by) ? { masking_note: maskingNote(context, input.topic) } : {}),
+      ...(notes.length ? { note: notes.join(' ') } : {}),
       ...(stopped ? { stopped } : {}),
       ...(more
         ? {
@@ -218,26 +266,90 @@ function maskerFor(context: ReadContext, topicName: string): Masker {
   return context.masker(topicName) ?? new Masker([], '', '', String);
 }
 
+function maskingNote({ gateway, can }: ReadContext, name: string): string {
+  if (can('records.read_unmasked', 'topic', name)) {
+    return 'Values named by masked_by are hidden from the assistant, although you may see them. Read the records on the page Operations to see them yourself.';
+  }
+  const people = gateway.grantors();
+  return `Values named by masked_by are hidden from you. Equal hashes mean equal values, so they can still be compared and counted. Seeing them needs records.read_unmasked${people.length ? `, which ${people.join(' or ')} can grant` : ''}.`;
+}
+
+/** What a dotted path points to. Undefined when there is no such field. */
+function fieldOf(value: unknown, path: string): unknown {
+  let node = value;
+  for (const part of path.split('.')) {
+    node = node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined;
+  }
+  return node;
+}
+
+const isMasked = (value: unknown): boolean =>
+  typeof value === 'string' && /^(hash:[0-9a-f]{16}$|\*\*\*|\[)/.test(value);
+
+/** Only the wanted fields of a JSON value. Everything else stays as it is, so that it can say what it is. */
+function pick(value: unknown, fields: string[]): unknown {
+  if (!value || typeof value !== 'object' || 'withheld' in value || 'binary' in value) return value;
+  return Object.fromEntries(fields.map(f => [f, fieldOf(value, f)]).filter(([, v]) => v !== undefined));
+}
+
+const MOST_VALUES = 50;
+
+/** Counts records by the value of one field, without keeping the records. */
+class Tally {
+  readonly #counts = new Map<string, number>();
+  #first: bigint | undefined;
+  #last: bigint | undefined;
+  total = 0;
+
+  add(value: unknown, time: bigint): void {
+    this.total++;
+    if (this.#first === undefined || time < this.#first) this.#first = time;
+    if (this.#last === undefined || time > this.#last) this.#last = time;
+    const name = value === undefined ? '' : (JSON.stringify(value) ?? '').slice(0, 200);
+    this.#counts.set(name, (this.#counts.get(name) ?? 0) + 1);
+  }
+
+  result(field: string) {
+    const all = [...this.#counts].sort((a, b) => b[1] - a[1]);
+    const shown = all.filter(([name]) => name !== '').slice(0, MOST_VALUES);
+    const without = this.#counts.get('') ?? 0;
+    const rest = this.total - without - shown.reduce((n, [, times]) => n + times, 0);
+    const iso = (time: bigint | undefined) =>
+      time === undefined ? null : new Date(Number(time)).toISOString();
+    return {
+      count_by: field,
+      counts: shown.map(([name, times]) => ({ value: parsed(name), records: times })),
+      ...(rest ? { other_values: rest } : {}),
+      ...(without ? { without_field: without } : {}),
+      total: this.total,
+      oldest: iso(this.#first),
+      newest: iso(this.#last),
+    };
+  }
+}
+
+const parsed = (json: string): unknown => {
+  try {
+    return JSON.parse(json);
+  } catch {
+    // A long value that was cut.
+    return `${json}…`;
+  }
+};
+
 function matcher(contains: string | undefined, where: { field: string; equals: unknown } | undefined) {
   return (view: { key: unknown; value: unknown }): boolean => {
     if (contains !== undefined) {
       const text = `${asText(view.key)}\n${asText(view.value)}`;
       if (!text.toLowerCase().includes(contains.toLowerCase())) return false;
     }
-    if (where) {
-      let node: unknown = view.value;
-      for (const part of where.field.split('.')) {
-        node = node && typeof node === 'object' ? (node as Record<string, unknown>)[part] : undefined;
-      }
-      if (node !== where.equals) return false;
-    }
-    return true;
+    return !where || fieldOf(view.value, where.field) === where.equals;
   };
 }
 
 const asText = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
-type FetchedPartition = {
+export type FetchedPartition = {
   partitionIndex: number;
   errorCode: number;
   abortedTransactions: { producerId: bigint; firstOffset: bigint }[] | null;
@@ -325,8 +437,8 @@ class Scanner {
 
   async *records(): AsyncGenerator<FoundRecord> {
     while (true) {
-      const empty = [...this.#fetched].filter(([p, o]) => !this.#queues.get(p)?.length && o < this.#end(p));
-      if (empty.length) await this.#fetch(empty);
+      // Every partition has to have its next record here, or the order by time would be wrong.
+      for (let empty = this.#empty(); empty.length > 0; empty = this.#empty()) await this.#fetch(empty);
       let next: FoundRecord | undefined;
       for (const [partition, queue] of this.#queues) {
         const head = queue[0];
@@ -342,6 +454,10 @@ class Scanner {
       this.#position.set(next.partition, next.offset + 1n);
       yield next;
     }
+  }
+
+  #empty(): [partition: number, offset: bigint][] {
+    return [...this.#fetched].filter(([p, o]) => !this.#queues.get(p)?.length && o < this.#end(p));
   }
 
   async #fetch(wanted: [partition: number, offset: bigint][], attempt = 0): Promise<void> {
@@ -387,6 +503,9 @@ class Scanner {
         const answered = new Map(
           response.responses.flatMap(r => r.partitions).map(p => [p.partitionIndex, p]),
         );
+        // A full response leaves out the remaining partitions. That they are empty is only certain
+        // when no other partition got anything either.
+        const full = [...answered.values()].some(p => p.records?.length);
         for (const [partition, from] of list) {
           const found = answered.get(partition);
           if (LEADER_MOVED.has(found?.errorCode ?? 0) && attempt < 4) {
@@ -402,7 +521,8 @@ class Scanner {
             records.filter(r => r.offset < end),
           );
           // Batches of only control or aborted records still move the position forward.
-          this.#fetched.set(partition, last ? last.firstOffset + BigInt(last.lastOffsetDelta) + 1n : end);
+          if (last) this.#fetched.set(partition, last.firstOffset + BigInt(last.lastOffsetDelta) + 1n);
+          else if (!full) this.#fetched.set(partition, end);
         }
       }),
     );
@@ -692,6 +812,7 @@ async function takeShared(
   context: ApplyContext,
   input: { group: string; topic: string; limit: number; settle: keyof typeof ACKNOWLEDGE },
 ) {
+  const target = await topic(context.kafka, input.topic);
   // Brokers drop the state of a share session when its connection closes. On a pooled connection
   // the old state would survive, and a later offset reset would have no effect.
   const writer = context.openWriter();
@@ -707,8 +828,60 @@ async function takeShared(
     });
   const masker = maskerFor(context, input.topic);
   const taken: ReturnType<typeof visibleRecord>[] = [];
+  interface Session {
+    node: number;
+    epoch: number;
+    wanted: { partitionIndex: number; acknowledgementBatches: object[] }[];
+  }
+  const takeFrom = async (session: Session): Promise<void> => {
+    const want = limit - taken.length;
+    const response = await writer.call<{ responses: { partitions: AcquiredPartition[] }[] }>(
+      'ShareFetch',
+      [
+        input.group,
+        memberId,
+        session.epoch++,
+        300,
+        1,
+        context.limits.max_bytes,
+        want,
+        want,
+        session.wanted.length ? [{ topicId: target.topicId, partitions: session.wanted }] : [],
+        [],
+      ],
+      { node: session.node, operation: `taking records from ${input.group}` },
+    );
+    // The session remembers its partitions.
+    session.wanted = [];
+    const settle: typeof session.wanted = [];
+    for (const p of response.responses.flatMap(r => r.partitions)) {
+      check(p.errorCode, p.errorMessage, `taking records from ${input.topic}/${p.partitionIndex}`);
+      const batches: object[] = [];
+      for (const { firstOffset, lastOffset } of p.acquiredRecords) {
+        for (const record of committedRecords(p, firstOffset, false)) {
+          if (record.offset > lastOffset) break;
+          // A batch can hold more than was asked for. What is not returned goes back to the queue.
+          const keep = taken.length < limit;
+          if (keep) taken.push(visibleRecord(record, masker));
+          const type = keep ? ACKNOWLEDGE[input.settle] : ACKNOWLEDGE.release;
+          batches.push({
+            firstOffset: record.offset,
+            lastOffset: record.offset,
+            acknowledgeTypes: [type],
+          });
+        }
+      }
+      if (batches.length) settle.push({ partitionIndex: p.partitionIndex, acknowledgementBatches: batches });
+    }
+    if (settle.length) {
+      await writer.call(
+        'ShareAcknowledge',
+        [input.group, memberId, session.epoch++, [{ topicId: target.topicId, partitions: settle }]],
+        { node: session.node, operation: `settling records of ${input.group}` },
+      );
+    }
+  };
   try {
-    const target = await topic(writer, input.topic);
     let member = await heartbeat(0);
     const deadline = Date.now() + 6_000;
     let assigned = member.assignment?.topicPartitions.flatMap(t => t.partitions) ?? [];
@@ -717,68 +890,27 @@ async function takeShared(
       member = await heartbeat(member.memberEpoch);
       assigned = member.assignment?.topicPartitions.flatMap(t => t.partitions) ?? [];
     }
-    const byLeader = Map.groupBy(
-      assigned,
-      p => target.partitions.find(x => x.partitionIndex === p)!.leaderId,
-    );
-    for (const [node, partitions] of byLeader) {
-      // Every request of the share session on this broker carries the next epoch.
-      let epoch = 0;
-      let wanted = partitions.map(partitionIndex => ({
-        partitionIndex,
-        acknowledgementBatches: [] as object[],
-      }));
-      const seen = taken.length;
-      while (taken.length < limit && taken.length === seen && Date.now() < deadline) {
-        const want = limit - taken.length;
-        const response = await writer.call<{ responses: { partitions: AcquiredPartition[] }[] }>(
-          'ShareFetch',
-          [
-            input.group,
-            memberId,
-            epoch++,
-            1_000,
-            1,
-            context.limits.max_bytes,
-            want,
-            want,
-            wanted.length ? [{ topicId: target.topicId, partitions: wanted }] : [],
-            [],
-          ],
-          { node, operation: `taking records from ${input.group}` },
-        );
-        // The session remembers its partitions.
-        wanted = [];
-        const settle: typeof wanted = [];
-        for (const p of response.responses.flatMap(r => r.partitions)) {
-          check(p.errorCode, p.errorMessage, `taking records from ${input.topic}/${p.partitionIndex}`);
-          const batches: object[] = [];
-          for (const { firstOffset, lastOffset } of p.acquiredRecords) {
-            for (const record of committedRecords(p, firstOffset, false)) {
-              if (record.offset > lastOffset) break;
-              // A batch can hold more than was asked for. What is not returned goes back to the queue.
-              const keep = taken.length < limit;
-              if (keep) taken.push(visibleRecord(record, masker));
-              const type = keep ? ACKNOWLEDGE[input.settle] : ACKNOWLEDGE.release;
-              batches.push({
-                firstOffset: record.offset,
-                lastOffset: record.offset,
-                acknowledgeTypes: [type],
-              });
-            }
-          }
-          if (batches.length)
-            settle.push({ partitionIndex: p.partitionIndex, acknowledgementBatches: batches });
-        }
-        if (settle.length) {
-          await writer.call(
-            'ShareAcknowledge',
-            [input.group, memberId, epoch++, [{ topicId: target.topicId, partitions: settle }]],
-            { node, operation: `settling records of ${input.group}` },
-          );
-        }
-      }
-      if (taken.length >= limit) break;
+    if (assigned.length === 0) {
+      throw new GatewayError(
+        'kafka_unavailable',
+        `Share group ${input.group} did not assign any partition of ${input.topic} in time. Nothing was taken.`,
+        { retryable: true },
+      );
+    }
+    const sessions = [
+      ...Map.groupBy(assigned, p => target.partitions.find(x => x.partitionIndex === p)!.leaderId),
+    ].map(([node, partitions]) => ({
+      node,
+      // Every request of a share session carries the next epoch.
+      epoch: 0,
+      wanted: partitions.map(partitionIndex => ({ partitionIndex, acknowledgementBatches: [] as object[] })),
+    }));
+    // One broker after the other, round after round: one that leads only empty partitions must not
+    // use up the time of the others.
+    let found = -1;
+    while (taken.length < limit && Date.now() < deadline && taken.length !== found) {
+      if (taken.length > 0) found = taken.length;
+      for (const session of sessions) if (taken.length < limit) await takeFrom(session);
     }
   } finally {
     // Leaving releases whatever is still locked.

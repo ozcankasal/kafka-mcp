@@ -30,7 +30,7 @@ export const unregisterNode = write({
         `Broker ${input.id} still holds replicas of ${holding
           .slice(0, 5)
           .map(t => t.name)
-          .join(', ')}. Move them first with kafka_reassign_partitions.`,
+          .join(', ')}. Move them first with kafka_reassign_partitions and drain: [${input.id}].`,
       );
     } else {
       const { voters } = await describeQuorum(kafka);
