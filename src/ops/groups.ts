@@ -602,7 +602,7 @@ export const deleteGroupOffsets = write({
   idempotent: true,
   risky: true,
   input: z.object({ group: groupName, topic: topicName }),
-  example: { group: 'billing-service', topic: 'orders.legacy' },
+  example: { group: 'billing-service-old', topic: 'orders.dev.scratch' },
   needs: input => [on('groups.offsets.alter', 'group', input.group), on('topics.read', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     const group = await findGroup(kafka, input.group);
@@ -683,7 +683,7 @@ export const removeGroupMembers = write({
       .max(100)
       .describe('Member ids, or instance ids of static members.'),
   }),
-  example: { group: 'billing-service', members: ['billing-pod-3'] },
+  example: { group: 'shipping-service', members: ['shipping-pod-3'] },
   needs: input => [on('groups.members.remove', 'group', input.group)],
   plan: async ({ kafka }, input) => {
     const group = await findGroup(kafka, input.group);

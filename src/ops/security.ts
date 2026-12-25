@@ -252,7 +252,12 @@ export const deleteAcls = write({
   input: z.object({ acls: z.array(aclInput).min(1).max(50) }),
   example: {
     acls: [
-      { resource_type: 'group', resource_name: 'reporting', principal: 'User:reporting', operation: 'read' },
+      {
+        resource_type: 'group',
+        resource_name: 'reporting-old',
+        principal: 'User:reporting-old',
+        operation: 'read',
+      },
     ],
   },
   needs: () => [onCluster('acls.delete')],

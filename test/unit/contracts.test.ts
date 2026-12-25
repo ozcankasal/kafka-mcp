@@ -15,6 +15,8 @@ import {
   SCHEMA_REGISTRY_ENDPOINTS,
 } from '../../src/ops/coverage.ts';
 import { operations } from '../../src/ops/registry.ts';
+import { ASKS } from '../../tools/asks.ts';
+import { referencePages } from '../../tools/reference.ts';
 
 const all = [...operations.values()];
 const root = resolve(import.meta.dirname, '../..');
@@ -102,6 +104,20 @@ describe('the coverage list', () => {
       unknown_to_gateway: [{ key: 99, name: 'New' }],
       missing_on_broker: [{ key: 0, name: 'Produce' }],
     });
+  });
+});
+
+describe('the reference', () => {
+  it('is up to date: run `npm run docs` when this fails', () => {
+    for (const [name, content] of referencePages()) {
+      expect(readFileSync(join(root, 'docs/reference', name), 'utf8'), name).toBe(content);
+    }
+  });
+  it('has something to say for every operation, and an answer from a real cluster for nearly all', () => {
+    expect(Object.keys(ASKS).sort()).toEqual([...operations.keys()].sort());
+    const answers = JSON.parse(readFileSync(join(root, 'tools/answers.json'), 'utf8'));
+    const without = [...operations.keys()].filter(name => !answers[name]);
+    expect(without.sort()).toEqual(['kafka_alter_quorum_voters', 'kafka_unregister_node']);
   });
 });
 

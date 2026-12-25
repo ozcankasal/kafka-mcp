@@ -217,7 +217,7 @@ export const updateFeatures = write({
     level: z.number().int().min(0),
     mode: z.enum(['upgrade', 'safe_downgrade', 'unsafe_downgrade']).default('upgrade'),
   }),
-  example: { feature: 'share.version', level: 1 },
+  example: { feature: 'transaction.version', level: 1, mode: 'safe_downgrade' },
   needs: () => [onCluster('cluster.features.alter')],
   plan: async ({ kafka, validate }, input) => {
     const versions = await apiVersions(kafka);

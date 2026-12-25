@@ -1,0 +1,1641 @@
+{
+  "kafka_list_clusters": {
+    "clusters": [
+      {
+        "id": "dev",
+        "name": "Development",
+        "environment": "development",
+        "read_only": false,
+        "connect": true,
+        "schema_registry": true
+      }
+    ]
+  },
+  "kafka_access_explain": {
+    "allowed": true,
+    "requires": "none",
+    "reason": "Role \"admin-role\" allows topics.create on topic \"orders.returns\" on dev.",
+    "decided_by": {
+      "role": "admin-role",
+      "grant": 1
+    }
+  },
+  "kafka_get_change_request": {
+    "id": "chg_TurvrL8mjsKp",
+    "status": "pending",
+    "next": "Wait for a decision.",
+    "tool": "kafka_delete_topic",
+    "cluster": "dev",
+    "arguments": {
+      "topic": "orders.dev.scratch"
+    },
+    "requires": "approval",
+    "plan": {
+      "changes": [
+        {
+          "after": null,
+          "before": "3 partitions",
+          "what": "orders.dev.scratch"
+        }
+      ],
+      "irreversible": true,
+      "losses": [
+        "About 13 records, in all partitions and replicas.",
+        "The topic settings and every consumer position in it."
+      ],
+      "title": "Delete topic orders.dev.scratch",
+      "type_to_confirm": "orders.dev.scratch",
+      "validated_by": "gateway",
+      "warnings": [
+        "Read by billing-service-old.",
+        "Written to by 2 producers in the last 10 minutes."
+      ]
+    },
+    "url": "http://localhost:8700/approvals/chg_TurvrL8mjsKp",
+    "expires_at": "2026-12-25T18:59:15.810Z",
+    "note": null,
+    "result": null
+  },
+  "kafka_describe_cluster": {
+    "id": "dev",
+    "kafka_cluster_id": "kM5tq0bWRmGzVb1lQd9sXw",
+    "environment": "development",
+    "brokers": [
+      {
+        "id": 1,
+        "address": "localhost:19091",
+        "rack": null,
+        "state": "up"
+      },
+      {
+        "id": 2,
+        "address": "localhost:19092",
+        "rack": null,
+        "state": "up"
+      },
+      "… and 1 more"
+    ],
+    "quorum": {
+      "leader": 1,
+      "epoch": 5,
+      "high_watermark": 15844,
+      "voters": [
+        {
+          "id": 1,
+          "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
+          "lag": 0,
+          "last_caught_up_ms_ago": 0
+        },
+        {
+          "id": 2,
+          "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
+          "lag": 0,
+          "last_caught_up_ms_ago": 45
+        },
+        "… and 1 more"
+      ],
+      "observers": []
+    },
+    "features": [
+      {
+        "name": "group.version",
+        "level": 1,
+        "supported": [
+          0,
+          1
+        ]
+      },
+      {
+        "name": "kraft.version",
+        "level": 1,
+        "supported": [
+          0,
+          1
+        ]
+      },
+      "… and 5 more"
+    ]
+  },
+  "kafka_check_health": {
+    "status": "healthy",
+    "problems": [],
+    "brokers": {
+      "up": [
+        1,
+        2,
+        3
+      ],
+      "down": []
+    },
+    "partitions": 79,
+    "leaderless": {
+      "count": 0,
+      "partitions": []
+    },
+    "below_min_isr": {
+      "count": 0,
+      "partitions": []
+    },
+    "under_replicated": {
+      "count": 0,
+      "partitions": []
+    },
+    "not_on_preferred_leader": 1,
+    "reassignments_running": 0,
+    "quorum": {
+      "leader": 1,
+      "voters": [
+        {
+          "id": 1,
+          "directory_id": "270de637-c710-4e4a-b6bd-7d1a2ebee962",
+          "lag": 0,
+          "last_caught_up_ms_ago": 0
+        },
+        {
+          "id": 2,
+          "directory_id": "6fb56113-5752-439c-bdb8-a719b785a730",
+          "lag": 0,
+          "last_caught_up_ms_ago": 47
+        },
+        "… and 1 more"
+      ]
+    }
+  },
+  "kafka_describe_log_dirs": {
+    "brokers": [
+      {
+        "id": 1,
+        "directories": [
+          {
+            "path": "/var/lib/kafka/data",
+            "online": true,
+            "disk_bytes": 41954803712,
+            "free_bytes": 35406745600,
+            "partitions": 79,
+            "moving_in": 0,
+            "largest_topics": [
+              {
+                "topic": "orders.created",
+                "bytes": 24525
+              },
+              {
+                "topic": "payments.settled",
+                "bytes": 7141
+              },
+              "… and 3 more"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "kafka_list_topics": {
+    "topics": [
+      {
+        "name": "orders.created",
+        "partitions": 6,
+        "replication": 3,
+        "under_replicated": 0
+      },
+      {
+        "name": "orders.dev.scratch",
+        "partitions": 3,
+        "replication": 3,
+        "under_replicated": 0
+      },
+      "… and 2 more"
+    ],
+    "total": 4
+  },
+  "kafka_describe_topics": {
+    "topics": [
+      {
+        "name": "orders.created",
+        "id": "1b24e480-8485-4dab-9c7b-239cf6437758",
+        "internal": false,
+        "approximate_records": 1200,
+        "partitions": [
+          {
+            "partition": 0,
+            "leader": 2,
+            "leader_epoch": 12,
+            "replicas": [
+              2,
+              3,
+              1
+            ],
+            "in_sync": [
+              1,
+              2,
+              3
+            ],
+            "earliest": 0,
+            "latest": 240
+          },
+          {
+            "partition": 1,
+            "leader": 3,
+            "leader_epoch": 12,
+            "replicas": [
+              3,
+              1,
+              2
+            ],
+            "in_sync": [
+              1,
+              2,
+              3
+            ],
+            "earliest": 0,
+            "latest": 197
+          },
+          "… and 4 more"
+        ],
+        "changed_settings": {
+          "retention.ms": "604800000"
+        },
+        "effective": {
+          "min.insync.replicas": "2",
+          "cleanup.policy": "delete",
+          "retention.ms": "604800000"
+        },
+        "groups": [
+          "billing-service"
+        ],
+        "groups_complete": true
+      }
+    ]
+  },
+  "kafka_get_offsets": {
+    "topic": "orders.created",
+    "at": "2026-12-01T00:00:00Z",
+    "partitions": [
+      {
+        "partition": 0,
+        "offset": 0,
+        "time": "2026-12-24T00:44:35.610Z"
+      },
+      {
+        "partition": 1,
+        "offset": 0,
+        "time": "2026-12-24T00:58:35.610Z"
+      },
+      "… and 4 more"
+    ]
+  },
+  "kafka_create_topic": {
+    "status": "dry_run",
+    "summary": "Create topic orders.returns. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Create topic orders.returns",
+      "changes": [
+        {
+          "what": "partitions",
+          "before": null,
+          "after": "6"
+        },
+        {
+          "what": "replication",
+          "before": null,
+          "after": "3"
+        },
+        "… and 1 more"
+      ],
+      "warnings": [],
+      "rollback": {
+        "tool": "kafka_delete_topic",
+        "arguments": {
+          "topic": "orders.returns"
+        }
+      },
+      "validated_by": "broker"
+    }
+  },
+  "kafka_add_partitions": {
+    "status": "dry_run",
+    "summary": "Add 6 partitions to orders.created. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Add 6 partitions to orders.created",
+      "changes": [
+        {
+          "what": "partitions",
+          "before": "6",
+          "after": "12"
+        }
+      ],
+      "irreversible": true,
+      "warnings": [
+        "Records with the same key go to a different partition from now on, so their order is no longer guaranteed."
+      ],
+      "validated_by": "broker"
+    }
+  },
+  "kafka_alter_topic_configs": {
+    "status": "dry_run",
+    "summary": "Change 1 setting of orders.created. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Change 1 setting of orders.created",
+      "changes": [
+        {
+          "what": "retention.ms",
+          "before": "604800000",
+          "after": "259200000"
+        }
+      ],
+      "losses": [
+        "Records beyond the new retention.ms are deleted within minutes."
+      ],
+      "warnings": [],
+      "rollback": {
+        "tool": "kafka_alter_topic_configs",
+        "arguments": {
+          "topic": "orders.created",
+          "set": {
+            "retention.ms": "604800000"
+          }
+        }
+      },
+      "validated_by": "broker"
+    }
+  },
+  "kafka_delete_topic": {
+    "status": "dry_run",
+    "summary": "Delete topic orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete topic orders.dev.scratch",
+      "changes": [
+        {
+          "what": "orders.dev.scratch",
+          "before": "3 partitions",
+          "after": null
+        }
+      ],
+      "losses": [
+        "About 13 records, in all partitions and replicas.",
+        "The topic settings and every consumer position in it."
+      ],
+      "warnings": [
+        "Read by billing-service-old.",
+        "Written to by 2 producers in the last 10 minutes."
+      ],
+      "irreversible": true,
+      "type_to_confirm": "orders.dev.scratch",
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_describe_configs": {
+    "type": "topic",
+    "name": "orders.created",
+    "settings": [
+      {
+        "name": "delete.retention.ms",
+        "value": "86400000",
+        "source": "kafka default"
+      },
+      {
+        "name": "local.retention.bytes",
+        "value": "-2",
+        "source": "kafka default"
+      },
+      "… and 3 more"
+    ],
+    "hidden_defaults": 0
+  },
+  "kafka_alter_cluster_configs": {
+    "status": "dry_run",
+    "summary": "Change 1 setting of group billing-service. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Change 1 setting of group billing-service",
+      "changes": [
+        {
+          "what": "consumer.session.timeout.ms",
+          "before": "45000",
+          "after": "50000"
+        }
+      ],
+      "warnings": [],
+      "rollback": {
+        "tool": "kafka_alter_cluster_configs",
+        "arguments": {
+          "type": "group",
+          "name": "billing-service",
+          "set": {},
+          "reset": [
+            "consumer.session.timeout.ms"
+          ]
+        }
+      },
+      "validated_by": "broker"
+    }
+  },
+  "kafka_read_records": {
+    "topic": "orders.created",
+    "records": [
+      {
+        "partition": 4,
+        "offset": 190,
+        "time": "2026-12-25T16:40:35.610Z",
+        "key": "order-2199",
+        "value": {
+          "id": "order-2199",
+          "customer": "cust-41",
+          "status": "rejected",
+          "amount": 31.3,
+          "currency": "EUR"
+        }
+      },
+      {
+        "partition": 0,
+        "offset": 238,
+        "time": "2026-12-25T16:28:35.610Z",
+        "key": "order-2193",
+        "value": {
+          "id": "order-2193",
+          "customer": "cust-47",
+          "status": "rejected",
+          "amount": 9.1,
+          "currency": "EUR"
+        }
+      },
+      "… and 3 more"
+    ],
+    "returned": 5,
+    "scanned": 1200
+  },
+  "kafka_produce_records": {
+    "status": "dry_run",
+    "summary": "Write 1 record to orders.dev.test. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Write 1 record to orders.dev.test",
+      "changes": [
+        {
+          "what": "record 1",
+          "before": null,
+          "after": "{\"id\":\"order-1\",\"status\":\"created\"}"
+        }
+      ],
+      "irreversible": true,
+      "warnings": [
+        "Consumers may act on these records as soon as they are written."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_consume_shared": {
+    "status": "dry_run",
+    "summary": "Take up to 3 records of orders.created from invoice-workers. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Take up to 3 records of orders.created from invoice-workers",
+      "changes": [
+        {
+          "what": "delivery state",
+          "before": "available",
+          "after": "available"
+        }
+      ],
+      "warnings": [
+        "The records go back to the queue. Their delivery count goes up by one."
+      ],
+      "irreversible": false,
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_records": {
+    "status": "dry_run",
+    "summary": "Delete 13 records from orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete 13 records from orders.dev.scratch",
+      "changes": [
+        {
+          "what": "partition 0 starts at",
+          "before": "0",
+          "after": "6"
+        },
+        {
+          "what": "partition 1 starts at",
+          "before": "0",
+          "after": "4"
+        },
+        "… and 1 more"
+      ],
+      "losses": [
+        "13 records in all replicas."
+      ],
+      "warnings": [
+        "Not yet read by billing-service-old: these groups will skip records."
+      ],
+      "irreversible": true,
+      "type_to_confirm": "orders.dev.scratch",
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_groups": {
+    "groups": [
+      {
+        "group": "billing-service",
+        "type": "classic",
+        "state": "Empty",
+        "lag": 402,
+        "topics": [
+          "orders.created"
+        ]
+      },
+      {
+        "group": "billing-service-old",
+        "type": "classic",
+        "state": "Empty",
+        "lag": 413,
+        "topics": [
+          "orders.shipped",
+          "orders.dev.scratch"
+        ]
+      }
+    ],
+    "total": 2
+  },
+  "kafka_describe_groups": {
+    "groups": [
+      {
+        "group": "billing-service",
+        "type": "classic",
+        "state": "Empty",
+        "coordinator": 2,
+        "assignor": null,
+        "epoch": null,
+        "total_lag": 402,
+        "diagnosis": [
+          "Nothing is consuming: no member is connected, so the lag keeps growing."
+        ],
+        "members": [],
+        "offsets": [
+          {
+            "topic": "orders.created",
+            "partition": 0,
+            "committed": 160,
+            "end": 240,
+            "lag": 80
+          },
+          {
+            "topic": "orders.created",
+            "partition": 1,
+            "committed": 131,
+            "end": 197,
+            "lag": 66
+          },
+          "… and 4 more"
+        ]
+      }
+    ]
+  },
+  "kafka_alter_group_offsets": {
+    "status": "dry_run",
+    "summary": "Reset billing-service on orders.created. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Reset billing-service on orders.created",
+      "changes": [
+        {
+          "what": "partition 0",
+          "before": "160",
+          "after": "117"
+        },
+        {
+          "what": "partition 1",
+          "before": "131",
+          "after": "75"
+        },
+        "… and 4 more"
+      ],
+      "warnings": [
+        "279 records will be processed again."
+      ],
+      "rollback": {
+        "tool": "kafka_alter_group_offsets",
+        "arguments": {
+          "group": "billing-service",
+          "topic": "orders.created",
+          "offsets": {
+            "0": "160",
+            "1": "131",
+            "2": "124",
+            "3": "123",
+            "4": "127",
+            "5": "133"
+          }
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_group_offsets": {
+    "status": "dry_run",
+    "summary": "Delete offsets of billing-service-old for orders.dev.scratch. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete offsets of billing-service-old for orders.dev.scratch",
+      "changes": [
+        {
+          "what": "partition 2",
+          "before": "0",
+          "after": null
+        },
+        {
+          "what": "partition 0",
+          "before": "0",
+          "after": null
+        },
+        "… and 1 more"
+      ],
+      "warnings": [
+        "If the group reads this topic again, it starts where auto.offset.reset says."
+      ],
+      "rollback": {
+        "tool": "kafka_alter_group_offsets",
+        "arguments": {
+          "group": "billing-service-old",
+          "topic": "orders.dev.scratch",
+          "offsets": {
+            "0": "0",
+            "1": "0",
+            "2": "0"
+          }
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_remove_group_members": {
+    "status": "dry_run",
+    "summary": "Remove 1 member from shipping-service. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Remove 1 member from shipping-service",
+      "changes": [
+        {
+          "what": "shipping-pod-3",
+          "before": "shipping-service-client at /172.18.0.1, 6 partitions",
+          "after": null
+        }
+      ],
+      "warnings": [
+        "The remaining members pause while partitions are assigned again."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_group": {
+    "status": "dry_run",
+    "summary": "Delete classic group billing-service-old. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete classic group billing-service-old",
+      "changes": [
+        {
+          "what": "orders.shipped/5",
+          "before": "0",
+          "after": null
+        },
+        {
+          "what": "orders.shipped/0",
+          "before": "0",
+          "after": null
+        },
+        "… and 7 more"
+      ],
+      "losses": [
+        "Every position of the group. Copy the offsets above if you may need them again."
+      ],
+      "irreversible": true,
+      "type_to_confirm": "billing-service-old",
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_reassignments": {
+    "reassignments": []
+  },
+  "kafka_reassign_partitions": {
+    "status": "dry_run",
+    "summary": "Move 1 partition of orders.created. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Move 1 partition of orders.created",
+      "changes": [
+        {
+          "what": "partition 0",
+          "before": "2, 3, 1",
+          "after": "2, 3, 1"
+        }
+      ],
+      "warnings": [
+        "Copying uses network and disk of the brokers until it is finished."
+      ],
+      "rollback": {
+        "tool": "kafka_reassign_partitions",
+        "arguments": {
+          "topic": "orders.created",
+          "replicas": {
+            "0": [
+              2,
+              3,
+              1
+            ]
+          }
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_move_log_dirs": {
+    "status": "dry_run",
+    "summary": "Move 1 replica of orders.created on broker 1. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Move 1 replica of orders.created on broker 1",
+      "changes": [
+        {
+          "what": "partition 0",
+          "before": "/var/lib/kafka/data",
+          "after": "/var/lib/kafka/data"
+        }
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_elect_leaders": {
+    "status": "dry_run",
+    "summary": "Elect preferred leaders for 1 partition of orders.dev.scratch. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Elect preferred leaders for 1 partition of orders.dev.scratch",
+      "changes": [
+        {
+          "what": "partition 0 leader",
+          "before": "3",
+          "after": "1"
+        }
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_transactions": {
+    "transactions": [
+      {
+        "id": "payments-exactly-once-0",
+        "state": "Ongoing",
+        "producer_id": 7295
+      }
+    ],
+    "total": 1
+  },
+  "kafka_describe_transactions": {
+    "transactions": [
+      {
+        "id": "payments-exactly-once-0",
+        "state": "Ongoing",
+        "producer_id": 7295,
+        "producer_epoch": 12,
+        "timeout_ms": 600000,
+        "started": "2026-12-25T17:59:15.725Z",
+        "running_ms": 230,
+        "partitions": [
+          {
+            "topic": "orders.dev.scratch",
+            "partitions": [
+              0
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "kafka_describe_producers": {
+    "topic": "payments.settled",
+    "partitions": [
+      {
+        "partition": 0,
+        "producers": []
+      },
+      {
+        "partition": 1,
+        "producers": []
+      },
+      "… and 4 more"
+    ]
+  },
+  "kafka_abort_transaction": {
+    "status": "dry_run",
+    "summary": "Fence producer payments-exactly-once-0. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Fence producer payments-exactly-once-0",
+      "changes": [
+        {
+          "what": "transaction",
+          "before": "Ongoing",
+          "after": "aborted"
+        },
+        {
+          "what": "producer epoch",
+          "before": "12",
+          "after": "a newer one"
+        }
+      ],
+      "losses": [
+        "Uncommitted records in 1 partition."
+      ],
+      "warnings": [
+        "The application using this id gets a fatal error and has to restart."
+      ],
+      "irreversible": true,
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_abort_hanging_transaction": {
+    "status": "dry_run",
+    "summary": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Abort the hanging transaction of producer 7295 in orders.dev.scratch/0",
+      "changes": [
+        {
+          "what": "open transaction from offset",
+          "before": "5",
+          "after": null
+        }
+      ],
+      "losses": [
+        "Records of this transaction become invisible to read_committed consumers."
+      ],
+      "warnings": [
+        "If the transaction is still known to its coordinator, this corrupts it. Check kafka_list_transactions."
+      ],
+      "irreversible": true,
+      "type_to_confirm": "orders.dev.scratch",
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_acls": {
+    "acls": [
+      {
+        "resource_type": "group",
+        "resource_name": "billing-service",
+        "pattern": "literal",
+        "principal": "User:billing-service",
+        "host": "*",
+        "operation": "describe",
+        "permission": "allow"
+      },
+      {
+        "resource_type": "group",
+        "resource_name": "billing-service",
+        "pattern": "literal",
+        "principal": "User:billing-service",
+        "host": "*",
+        "operation": "read",
+        "permission": "allow"
+      },
+      "… and 5 more"
+    ],
+    "total": 7
+  },
+  "kafka_create_acls": {
+    "status": "dry_run",
+    "summary": "Create 2 ACLs for User:reporting. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Create 2 ACLs for User:reporting",
+      "changes": [
+        {
+          "what": "ACL",
+          "before": null,
+          "after": "Allow User:reporting to read topic orders.* from any host"
+        },
+        {
+          "what": "ACL",
+          "before": null,
+          "after": "Allow User:reporting to read group reporting from any host"
+        }
+      ],
+      "warnings": [],
+      "rollback": {
+        "tool": "kafka_delete_acls",
+        "arguments": {
+          "acls": [
+            {
+              "resource_type": "topic",
+              "resource_name": "orders.",
+              "pattern": "prefixed",
+              "principal": "User:reporting",
+              "host": "*",
+              "operation": "read",
+              "permission": "allow"
+            },
+            {
+              "resource_type": "group",
+              "resource_name": "reporting",
+              "pattern": "literal",
+              "principal": "User:reporting",
+              "host": "*",
+              "operation": "read",
+              "permission": "allow"
+            }
+          ]
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_acls": {
+    "status": "dry_run",
+    "summary": "Delete 1 ACL of User:reporting-old. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete 1 ACL of User:reporting-old",
+      "changes": [
+        {
+          "what": "ACL",
+          "before": "Allow User:reporting-old to read group reporting-old from any host",
+          "after": null
+        }
+      ],
+      "warnings": [
+        "Running clients lose this access at once."
+      ],
+      "rollback": {
+        "tool": "kafka_create_acls",
+        "arguments": {
+          "acls": [
+            {
+              "resource_type": "group",
+              "resource_name": "reporting-old",
+              "pattern": "literal",
+              "principal": "User:reporting-old",
+              "host": "*",
+              "operation": "read",
+              "permission": "allow"
+            }
+          ]
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_credentials": {
+    "scram_users": [
+      {
+        "user": "svc.my3aa2onakui0",
+        "credentials": [
+          {
+            "mechanism": "SCRAM-SHA-512",
+            "iterations": 8192
+          }
+        ]
+      },
+      {
+        "user": "svc.my3agw55pmg5j",
+        "credentials": [
+          {
+            "mechanism": "SCRAM-SHA-512",
+            "iterations": 8192
+          }
+        ]
+      },
+      "… and 1 more"
+    ],
+    "delegation_tokens": [
+      {
+        "id": "WfXYqguMTXyQbGstOmmUvQ",
+        "owner": "User:export.my382ykxzg15b",
+        "issued": "2026-12-25T16:46:23.124Z",
+        "expires": "2026-12-26T16:46:23.124Z",
+        "renewable_until": "2027-01-01T16:46:23.124Z",
+        "renewers": []
+      },
+      {
+        "id": "ATcuWE7YSTCof8rFgkuO6A",
+        "owner": "User:export.my385xrtfwqak",
+        "issued": "2026-12-25T16:48:42.045Z",
+        "expires": "2026-12-25T18:48:42.132Z",
+        "renewable_until": "2027-01-01T16:48:42.045Z",
+        "renewers": [
+          "User:gateway-admin"
+        ]
+      },
+      "… and 1 more"
+    ]
+  },
+  "kafka_alter_scram_user": {
+    "status": "dry_run",
+    "summary": "Create the SCRAM-SHA-512 password of reporting. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Create the SCRAM-SHA-512 password of reporting",
+      "changes": [
+        {
+          "what": "reporting (SCRAM-SHA-512)",
+          "before": null,
+          "after": "new password, shown once in the console"
+        }
+      ],
+      "warnings": [
+        "The user can do nothing until ACLs allow it."
+      ],
+      "irreversible": false,
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_manage_delegation_token": {
+    "status": "dry_run",
+    "summary": "Create a delegation token for User:nightly-export. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Create a delegation token for User:nightly-export",
+      "changes": [
+        {
+          "what": "token",
+          "before": null,
+          "after": "valid for 12 hours, renewable for 7 days"
+        }
+      ],
+      "warnings": [
+        "Whoever holds the token acts as User:nightly-export."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_describe_quotas": {
+    "quotas": []
+  },
+  "kafka_alter_quotas": {
+    "status": "dry_run",
+    "summary": "Change quotas of user orders-service. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Change quotas of user orders-service",
+      "changes": [
+        {
+          "what": "producer_byte_rate",
+          "before": null,
+          "after": "10485760"
+        }
+      ],
+      "warnings": [
+        "Byte rates apply per broker. With three brokers a client can reach three times the number."
+      ],
+      "rollback": {
+        "tool": "kafka_alter_quotas",
+        "arguments": {
+          "user": "orders-service",
+          "set": {},
+          "remove": [
+            "producer_byte_rate"
+          ]
+        }
+      },
+      "validated_by": "broker"
+    }
+  },
+  "kafka_describe_connect": {
+    "version": "4.4.0",
+    "kafka_cluster_id": "kM5tq0bWRmGzVb1lQd9sXw",
+    "health": {
+      "status": "healthy",
+      "message": "Worker has completed startup and is ready to handle requests."
+    },
+    "loggers": {
+      "org.apache.kafka.clients.ClientUtils": "INFO",
+      "org.apache.kafka.clients.ClusterConnectionStates": "INFO",
+      "org.apache.kafka.clients.CommonClientConfigs": "INFO",
+      "org.apache.kafka.clients.FetchSessionHandler": "INFO",
+      "org.apache.kafka.clients.Metadata": "INFO",
+      "org.apache.kafka.clients.NetworkClient": "INFO",
+      "org.apache.kafka.clients.admin.KafkaAdminClient": "INFO",
+      "org.apache.kafka.clients.admin.internals.AdminApiDriver": "INFO",
+      "org.apache.kafka.clients.admin.internals.AdminMetadataManager": "INFO",
+      "org.apache.kafka.clients.admin.internals.AlterConsumerGroupOffsetsHandler": "INFO",
+      "org.apache.kafka.clients.admin.internals.CoordinatorStrategy": "INFO",
+      "org.apache.kafka.clients.admin.internals.DeleteConsumerGroupsHandler": "INFO",
+      "org.apache.kafka.clients.admin.internals.ListConsumerGroupOffsetsHandler": "INFO",
+      "org.apache.kafka.clients.admin.internals.ListOffsetsHandler": "INFO",
+      "org.apache.kafka.clients.admin.internals.PartitionLeaderStrategy": "INFO",
+      "org.apache.kafka.clients.consumer.ConsumerConfig": "INFO",
+      "org.apache.kafka.clients.consumer.ConsumerRecords": "INFO",
+      "org.apache.kafka.clients.consumer.internals.AbstractFetch": "INFO",
+      "org.apache.kafka.clients.consumer.internals.AbstractPartitionAssignor": "INFO",
+      "org.apache.kafka.clients.consumer.internals.AbstractStickyAssignor": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ClassicKafkaConsumer": "INFO",
+      "org.apache.kafka.clients.consumer.internals.CompletedFetch": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ConsumerCoordinator": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ConsumerInterceptors": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ConsumerNetworkClient": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ConsumerRebalanceListenerInvoker": "INFO",
+      "org.apache.kafka.clients.consumer.internals.ConsumerUtils": "INFO",
+      "org.apache.kafka.clients.consumer.internals.FetchBuffer": "INFO",
+      "org.apache.kafka.clients.consumer.internals.FetchCollector": "INFO",
+      "org.apache.kafka.clients.consumer.internals.Fetcher": "INFO",
+      "org.apache.kafka.clients.consumer.internals.Heartbeat": "INFO",
+      "org.apache.kafka.clients.consumer.internals.OffsetFetcher": "INFO",
+      "org.apache.kafka.clients.consumer.internals.OffsetFetcherUtils": "INFO",
+      "org.apache.kafka.clients.consumer.internals.OffsetsForLeaderEpochClient": "INFO",
+      "org.apache.kafka.clients.consumer.internals.OffsetsForLeaderEpochUtils": "INFO",
+      "org.apache.kafka.clients.consumer.internals.PositionsValidator": "INFO",
+      "org.apache.kafka.clients.consumer.internals.SubscriptionState": "INFO",
+      "org.apache.kafka.clients.consumer.internals.TopicMetadataFetcher": "INFO",
+      "org.apache.kafka.clients.producer.KafkaProducer": "INFO",
+      "org.apache.kafka.clients.producer.ProducerConfig": "INFO",
+      "org.apache.kafka.clients.producer.internals.BuiltInPartitioner": "INFO",
+      "org.apache.kafka.clients.producer.internals.ProducerBatch": "INFO",
+      "org.apache.kafka.clients.producer.internals.ProducerInterceptors": "INFO",
+      "org.apache.kafka.clients.producer.internals.ProducerMetadata": "INFO",
+      "org.apache.kafka.clients.producer.internals.RecordAccumulator": "INFO",
+      "org.apache.kafka.clients.producer.internals.Sender": "INFO",
+      "org.apache.kafka.common.config.AbstractConfig": "INFO",
+      "org.apache.kafka.common.config.ConfigDef": "INFO",
+      "org.apache.kafka.common.config.provider.DirectoryConfigProvider": "INFO",
+      "org.apache.kafka.common.config.provider.EnvVarConfigProvider": "INFO",
+      "org.apache.kafka.common.config.provider.FileConfigProvider": "INFO",
+      "org.apache.kafka.common.internals.CompositeStrategy": "INFO",
+      "org.apache.kafka.common.metrics.JmxReporter": "INFO",
+      "org.apache.kafka.common.metrics.Metrics": "INFO",
+      "org.apache.kafka.common.network.ChannelBuilders": "INFO",
+      "org.apache.kafka.common.network.NetworkReceive": "INFO",
+      "org.apache.kafka.common.network.Selector": "INFO",
+      "org.apache.kafka.common.network.SslTransportLayer": "INFO",
+      "org.apache.kafka.common.protocol.Errors": "INFO",
+      "org.apache.kafka.common.requests.FetchMetadata": "INFO",
+      "org.apache.kafka.common.requests.OffsetFetchRequest": "INFO",
+      "org.apache.kafka.common.security.oauthbearer.DefaultJwtRetriever": "INFO",
+      "org.apache.kafka.common.security.ssl.DefaultSslEngineFactory": "INFO",
+      "org.apache.kafka.common.security.ssl.SslFactory": "INFO",
+      "org.apache.kafka.common.telemetry.internals.ClientTelemetryReporter": "INFO",
+      "org.apache.kafka.common.telemetry.internals.ClientTelemetryUtils": "INFO",
+      "org.apache.kafka.common.telemetry.internals.KafkaMetricsCollector": "INFO",
+      "org.apache.kafka.common.utils.Utils": "INFO",
+      "org.apache.kafka.common.utils.internals.AppInfoParser": "INFO",
+      "org.apache.kafka.common.utils.internals.KafkaThread": "INFO",
+      "org.apache.kafka.common.utils.internals.SecurityUtils": "INFO",
+      "org.apache.kafka.common.utils.internals.ThreadUtils": "INFO",
+      "org.apache.kafka.connect.cli.AbstractConnectCli": "INFO",
+      "org.apache.kafka.connect.connector.policy.AllConnectorClientConfigOverridePolicy": "INFO",
+      "org.apache.kafka.connect.connector.policy.AllowlistConnectorClientConfigOverridePolicy": "INFO",
+      "org.apache.kafka.connect.connector.policy.NoneConnectorClientConfigOverridePolicy": "INFO",
+      "org.apache.kafka.connect.connector.policy.PrincipalConnectorClientConfigOverridePolicy": "INFO",
+      "org.apache.kafka.connect.file": "DEBUG",
+      "org.apache.kafka.connect.file.FileStreamSinkConnector": "DEBUG",
+      "org.apache.kafka.connect.file.FileStreamSinkTask": "DEBUG",
+      "org.apache.kafka.connect.file.FileStreamSourceConnector": "DEBUG",
+      "org.apache.kafka.connect.mirror.MirrorCheckpointConnector": "INFO",
+      "org.apache.kafka.connect.mirror.MirrorSourceConnector": "INFO",
+      "org.apache.kafka.connect.rest.basic.auth.extension.BasicAuthSecurityRestExtension": "INFO",
+      "org.apache.kafka.connect.runtime.AbstractHerder": "INFO",
+      "org.apache.kafka.connect.runtime.Connect": "INFO",
+      "org.apache.kafka.connect.runtime.ConnectMetrics": "INFO",
+      "org.apache.kafka.connect.runtime.ConnectorConfig": "INFO",
+      "org.apache.kafka.connect.runtime.HerderConnectorContext": "INFO",
+      "org.apache.kafka.connect.runtime.Loggers": "INFO",
+      "org.apache.kafka.connect.runtime.SourceTaskOffsetCommitter": "INFO",
+      "org.apache.kafka.connect.runtime.TransformationChain": "INFO",
+      "org.apache.kafka.connect.runtime.Worker": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerConfig": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerConfigTransformer": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerConnector": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerInfo": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerSinkTask": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerSinkTaskContext": "INFO",
+      "org.apache.kafka.connect.runtime.WorkerTask": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.DistributedConfig": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.DistributedHerder": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.EagerAssignor": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.IncrementalCooperativeAssignor": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.WorkerCoordinator": "INFO",
+      "org.apache.kafka.connect.runtime.distributed.WorkerGroupMember": "INFO",
+      "org.apache.kafka.connect.runtime.errors.ErrorHandlingMetrics": "INFO",
+      "org.apache.kafka.connect.runtime.errors.LogReporter": "INFO",
+      "org.apache.kafka.connect.runtime.errors.RetryWithToleranceOperator": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.DelegatingClassLoader": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.PluginClassLoader": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.PluginScanner": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.PluginUtils": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.Plugins": "INFO",
+      "org.apache.kafka.connect.runtime.isolation.ReflectionScanner": "INFO",
+      "org.apache.kafka.connect.runtime.rest.ConnectRestConfigurable": "INFO",
+      "org.apache.kafka.connect.runtime.rest.HerderRequestHandler": "INFO",
+      "org.apache.kafka.connect.runtime.rest.RestClient": "INFO",
+      "org.apache.kafka.connect.runtime.rest.RestServer": "INFO",
+      "org.apache.kafka.connect.runtime.rest.errors.ConnectExceptionMapper": "INFO",
+      "org.apache.kafka.connect.runtime.rest.resources.ConnectorsResource": "INFO",
+      "org.apache.kafka.connect.runtime.rest.resources.LoggingResource": "INFO",
+      "org.apache.kafka.connect.storage.KafkaConfigBackingStore": "INFO",
+      "org.apache.kafka.connect.storage.KafkaOffsetBackingStore": "INFO",
+      "org.apache.kafka.connect.storage.KafkaStatusBackingStore": "INFO",
+      "org.apache.kafka.connect.storage.KafkaTopicBasedBackingStore": "INFO",
+      "org.apache.kafka.connect.storage.SimpleHeaderConverter": "INFO",
+      "org.apache.kafka.connect.transforms.Cast": "INFO",
+      "org.apache.kafka.connect.transforms.RegexRouter": "INFO",
+      "org.apache.kafka.connect.transforms.SetSchemaMetadata": "INFO",
+      "org.apache.kafka.connect.util.ConnectUtils": "INFO",
+      "org.apache.kafka.connect.util.KafkaBasedLog": "INFO",
+      "org.apache.kafka.connect.util.RetryUtil": "INFO",
+      "org.apache.kafka.connect.util.Stage": "INFO",
+      "org.apache.kafka.connect.util.TopicAdmin": "INFO",
+      "org.eclipse.jetty.ee10.servlet.AsyncContentProducer": "INFO",
+      "org.eclipse.jetty.ee10.servlet.BaseHolder": "INFO",
+      "org.eclipse.jetty.ee10.servlet.BlockingContentProducer": "INFO",
+      "org.eclipse.jetty.ee10.servlet.Holder": "INFO",
+      "org.eclipse.jetty.ee10.servlet.HttpInput": "INFO",
+      "org.eclipse.jetty.ee10.servlet.HttpOutput": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletApiRequest": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletChannel": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletChannelState": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletContextHandler": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletHandler": "INFO",
+      "org.eclipse.jetty.ee10.servlet.ServletHolder": "INFO",
+      "org.eclipse.jetty.http.CookieCompliance": "INFO",
+      "org.eclipse.jetty.http.HttpCompliance": "INFO",
+      "org.eclipse.jetty.http.HttpGenerator": "INFO",
+      "org.eclipse.jetty.http.HttpParser": "INFO",
+      "org.eclipse.jetty.http.MimeTypes": "INFO",
+      "org.eclipse.jetty.http.MultiPartFormData": "INFO",
+      "org.eclipse.jetty.http.PreEncodedHttpField": "INFO",
+      "org.eclipse.jetty.http.RFC6265SetCookieParser": "INFO",
+      "org.eclipse.jetty.http.UriCompliance": "INFO",
+      "org.eclipse.jetty.http.pathmap.PathMappings": "INFO",
+      "org.eclipse.jetty.http.pathmap.ServletPathSpec": "INFO",
+      "org.eclipse.jetty.io.AbstractConnection": "INFO",
+      "org.eclipse.jetty.io.AbstractEndPoint": "INFO",
+      "org.eclipse.jetty.io.FillInterest": "INFO",
+      "org.eclipse.jetty.io.IdleTimeout": "INFO",
+      "org.eclipse.jetty.io.ManagedSelector": "INFO",
+      "org.eclipse.jetty.io.SelectableChannelEndPoint": "INFO",
+      "org.eclipse.jetty.io.SelectorManager": "INFO",
+      "org.eclipse.jetty.io.SocketChannelEndPoint": "INFO",
+      "org.eclipse.jetty.io.WriteFlusher": "INFO",
+      "org.eclipse.jetty.io.ssl.SslConnection": "INFO",
+      "org.eclipse.jetty.server.AbstractConnector": "INFO",
+      "org.eclipse.jetty.server.AllowedResourceAliasChecker": "INFO",
+      "org.eclipse.jetty.server.CookieCache": "INFO",
+      "org.eclipse.jetty.server.CustomRequestLog": "INFO",
+      "org.eclipse.jetty.server.Handler$Abstract": "INFO",
+      "org.eclipse.jetty.server.HttpConnectionFactory": "INFO",
+      "org.eclipse.jetty.server.Request": "INFO",
+      "org.eclipse.jetty.server.SecureRequestCustomizer": "INFO",
+      "org.eclipse.jetty.server.Server": "INFO",
+      "org.eclipse.jetty.server.SymlinkAllowedResourceAliasChecker": "INFO",
+      "org.eclipse.jetty.server.handler.ContextHandler": "INFO",
+      "org.eclipse.jetty.server.handler.ContextHandler.ROOT": "INFO",
+      "org.eclipse.jetty.server.handler.ContextHandlerCollection": "INFO",
+      "org.eclipse.jetty.server.handler.ContextRequest": "INFO",
+      "org.eclipse.jetty.server.handler.ErrorHandler": "INFO",
+      "org.eclipse.jetty.server.handler.EventsHandler": "INFO",
+      "org.eclipse.jetty.server.internal.HttpChannelState": "INFO",
+      "org.eclipse.jetty.server.internal.HttpConnection": "INFO",
+      "org.eclipse.jetty.server.internal.ResponseHttpFields": "INFO",
+      "org.eclipse.jetty.session.AbstractSessionCache": "INFO",
+      "org.eclipse.jetty.session.AbstractSessionDataStore": "INFO",
+      "org.eclipse.jetty.session.AbstractSessionManager": "INFO",
+      "org.eclipse.jetty.session.DefaultSessionCache": "INFO",
+      "org.eclipse.jetty.session.DefaultSessionIdManager": "INFO",
+      "org.eclipse.jetty.session.HouseKeeper": "INFO",
+      "org.eclipse.jetty.util.Blocker": "INFO",
+      "org.eclipse.jetty.util.BufferUtil": "INFO",
+      "org.eclipse.jetty.util.ConcurrentPool": "INFO",
+      "org.eclipse.jetty.util.DecoratedObjectFactory": "INFO",
+      "org.eclipse.jetty.util.DeprecationWarning": "INFO",
+      "org.eclipse.jetty.util.HostPort": "INFO",
+      "org.eclipse.jetty.util.IO": "INFO",
+      "org.eclipse.jetty.util.Jetty": "INFO",
+      "org.eclipse.jetty.util.TypeUtil": "INFO",
+      "org.eclipse.jetty.util.URIUtil": "INFO",
+      "org.eclipse.jetty.util.Utf8StringBuilder": "INFO",
+      "org.eclipse.jetty.util.VirtualThreads": "INFO",
+      "org.eclipse.jetty.util.component.AbstractLifeCycle": "INFO",
+      "org.eclipse.jetty.util.component.ContainerLifeCycle": "INFO",
+      "org.eclipse.jetty.util.resource.FileSystemPool": "INFO",
+      "org.eclipse.jetty.util.resource.PathResource": "INFO",
+      "org.eclipse.jetty.util.resource.Resource": "INFO",
+      "org.eclipse.jetty.util.resource.ResourceFactory": "INFO",
+      "org.eclipse.jetty.util.ssl.SniX509ExtendedKeyManager": "INFO",
+      "org.eclipse.jetty.util.ssl.SslContextFactory": "INFO",
+      "org.eclipse.jetty.util.ssl.SslContextFactory.config": "INFO",
+      "org.eclipse.jetty.util.ssl.X509": "INFO",
+      "org.eclipse.jetty.util.thread.QueuedThreadPool": "INFO",
+      "org.eclipse.jetty.util.thread.ReservedThreadExecutor": "INFO",
+      "org.eclipse.jetty.util.thread.SerializedInvoker": "INFO",
+      "org.eclipse.jetty.util.thread.SerializedInvoker$NamedRunnable": "INFO",
+      "org.eclipse.jetty.util.thread.ShutdownThread": "INFO",
+      "org.eclipse.jetty.util.thread.ThreadIdPool": "INFO",
+      "org.eclipse.jetty.util.thread.ThreadPoolBudget": "INFO",
+      "org.eclipse.jetty.util.thread.strategy.AdaptiveExecutionStrategy": "INFO",
+      "root": "INFO"
+    }
+  },
+  "kafka_list_connectors": {
+    "connectors": [
+      {
+        "name": "shipped-archive",
+        "type": "sink",
+        "class": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+        "state": "STOPPED",
+        "tasks": 0,
+        "failed_tasks": []
+      },
+      {
+        "name": "shipped-to-file",
+        "type": "sink",
+        "class": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+        "state": "RUNNING",
+        "tasks": 1,
+        "failed_tasks": []
+      }
+    ],
+    "total": 2
+  },
+  "kafka_describe_connector": {
+    "name": "shipped-to-file",
+    "type": "sink",
+    "state": "RUNNING",
+    "worker": "connect:8083",
+    "tasks": [
+      {
+        "id": 0,
+        "state": "RUNNING",
+        "worker": "connect:8083"
+      }
+    ],
+    "config": {
+      "connector.class": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+      "file": "/tmp/shipped-to-file.txt",
+      "name": "shipped-to-file",
+      "tasks.max": "1",
+      "topics": "orders.shipped",
+      "value.converter": "org.apache.kafka.connect.storage.StringConverter"
+    },
+    "topics": [],
+    "offsets": [
+      {
+        "partition": {
+          "kafka_partition": 0,
+          "kafka_topic": "orders.shipped"
+        },
+        "offset": {
+          "kafka_offset": 95
+        }
+      },
+      {
+        "partition": {
+          "kafka_partition": 1,
+          "kafka_topic": "orders.shipped"
+        },
+        "offset": {
+          "kafka_offset": 60
+        }
+      },
+      "… and 4 more"
+    ]
+  },
+  "kafka_list_connector_plugins": {
+    "plugin": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+    "settings": [
+      {
+        "name": "file",
+        "type": "STRING",
+        "required": false,
+        "default": null,
+        "importance": "HIGH",
+        "documentation": "Destination filename. If not specified, the standard output will be used"
+      },
+      {
+        "name": "name",
+        "type": "STRING",
+        "required": true,
+        "default": null,
+        "importance": "HIGH",
+        "documentation": "Globally unique name to use for this connector."
+      },
+      "… and 23 more"
+    ]
+  },
+  "kafka_apply_connector": {
+    "status": "dry_run",
+    "summary": "Create connector orders-to-file. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Create connector orders-to-file",
+      "changes": [
+        {
+          "what": "connector.class",
+          "before": null,
+          "after": "org.apache.kafka.connect.file.FileStreamSinkConnector"
+        },
+        {
+          "what": "file",
+          "before": null,
+          "after": "/tmp/orders.txt"
+        },
+        "… and 1 more"
+      ],
+      "warnings": [],
+      "rollback": {
+        "tool": "kafka_delete_connector",
+        "arguments": {
+          "connector": "orders-to-file"
+        }
+      },
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_control_connector": {
+    "status": "dry_run",
+    "summary": "Restart failed of shipped-to-file. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Restart failed of shipped-to-file",
+      "changes": [
+        {
+          "what": "state",
+          "before": "RUNNING",
+          "after": "RUNNING"
+        }
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_alter_connector_offsets": {
+    "status": "dry_run",
+    "summary": "Change offsets of connector shipped-archive. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Change offsets of connector shipped-archive",
+      "changes": [
+        {
+          "what": "{\"kafka_topic\":\"orders.shipped\",\"kafka_partition\":0}",
+          "before": null,
+          "after": "{\"kafka_offset\":100}"
+        }
+      ],
+      "warnings": [
+        "Going back writes data to the target again. Going forward skips it."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_alter_connect_logger": {
+    "status": "dry_run",
+    "summary": "Set log level of org.apache.kafka.connect.file to DEBUG. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Set log level of org.apache.kafka.connect.file to DEBUG",
+      "changes": [
+        {
+          "what": "org.apache.kafka.connect.file",
+          "before": "DEBUG",
+          "after": "DEBUG"
+        }
+      ],
+      "warnings": [
+        "Detailed logs can contain record content."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_connector": {
+    "status": "dry_run",
+    "summary": "Delete connector shipped-to-file. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete connector shipped-to-file",
+      "changes": [
+        {
+          "what": "connector.class",
+          "before": "org.apache.kafka.connect.file.FileStreamSinkConnector",
+          "after": null
+        },
+        {
+          "what": "file",
+          "before": "/tmp/shipped-to-file.txt",
+          "after": null
+        },
+        "… and 4 more"
+      ],
+      "losses": [
+        "The settings, including those hidden here."
+      ],
+      "warnings": [
+        "A new connector with the same name continues from the old offsets."
+      ],
+      "irreversible": true,
+      "type_to_confirm": "shipped-to-file",
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_list_subjects": {
+    "subjects": [
+      "orders.created-value",
+      "orders.legacy-value"
+    ],
+    "total": 2,
+    "compatibility": "BACKWARD",
+    "mode": "READWRITE"
+  },
+  "kafka_get_schema": {
+    "subject": "orders.created-value",
+    "version": 1,
+    "id": 37,
+    "type": "AVRO",
+    "schema": "{\"type\":\"record\",\"name\":\"Order\",\"fields\":[{\"name\":\"id\",\"type\":\"string\",\"default\":\"\"},{\"name\":\"status\",\"type\":\"string\",\"default\":\"\"}]}",
+    "references": [],
+    "referenced_by": [],
+    "versions": [
+      1
+    ],
+    "compatibility": "BACKWARD"
+  },
+  "kafka_check_schema": {
+    "subject": "orders.created-value",
+    "compatible": true,
+    "messages": [],
+    "already_registered": null
+  },
+  "kafka_register_schema": {
+    "status": "dry_run",
+    "summary": "Register a schema for orders.returns-value. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Register a schema for orders.returns-value",
+      "changes": [
+        {
+          "what": "latest version",
+          "before": null,
+          "after": "1"
+        },
+        {
+          "what": "schema",
+          "before": null,
+          "after": "{\"type\":\"record\",\"name\":\"Return\",\"fields\":[{\"name\":\"order_id\",\"type\":\"string\"}]}"
+        }
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_set_schema_compatibility": {
+    "status": "dry_run",
+    "summary": "Change schema rules of orders.created-value. Nothing was changed. Repeat the call without dry_run to apply it.",
+    "requires": "none",
+    "plan": {
+      "title": "Change schema rules of orders.created-value",
+      "changes": [
+        {
+          "what": "compatibility",
+          "before": "BACKWARD",
+          "after": "FULL_TRANSITIVE"
+        }
+      ],
+      "warnings": [],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_delete_schema": {
+    "status": "dry_run",
+    "summary": "Delete 1 version of orders.legacy-value. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Delete 1 version of orders.legacy-value",
+      "changes": [
+        {
+          "what": "version 1",
+          "before": "registered",
+          "after": null
+        }
+      ],
+      "warnings": [
+        "Producers that still use this schema register it again."
+      ],
+      "validated_by": "gateway"
+    }
+  },
+  "kafka_update_features": {
+    "status": "dry_run",
+    "summary": "Set feature transaction.version to level 1. Nothing was changed. Applying it needs approval from another person.",
+    "requires": "approval",
+    "plan": {
+      "title": "Set feature transaction.version to level 1",
+      "changes": [
+        {
+          "what": "transaction.version",
+          "before": "2",
+          "after": "1"
+        }
+      ],
+      "warnings": [],
+      "validated_by": "broker"
+    }
+  }
+}

@@ -63,7 +63,7 @@ export const KAFKA_APIS: KafkaApi[] = [
     'InitProducerId',
     'part',
     'abort_transaction produce_records',
-    'Fencing a producer and one-shot transactions.',
+    'For idempotent writes and one-shot transactions, and to fence a producer.',
   ),
   api(
     23,

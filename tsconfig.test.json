@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": ".", "noEmit": true, "rewriteRelativeImportExtensions": false },
-  "include": ["src", "test", "deploy"]
+  "include": ["src", "test", "deploy", "tools"]
 }

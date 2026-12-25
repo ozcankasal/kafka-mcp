@@ -123,7 +123,7 @@ export const describeConnector = read({
   action: 'connectors.read',
   untrusted: true,
   input: z.object({ connector: connectorName }),
-  example: { connector: 'orders-to-file' },
+  example: { connector: 'shipped-to-file' },
   needs: input => [on('connectors.read', 'connector', input.connector)],
   run: async (context, { connector }) => {
     const rest = context.connect();
@@ -350,7 +350,7 @@ export const controlConnector = write({
     command: z.enum(['pause', 'resume', 'stop', 'restart', 'restart_failed', 'restart_task', 'reset_topics']),
     task: z.number().int().min(0).optional().describe('For restart_task.'),
   }),
-  example: { connector: 'orders-to-file', command: 'restart_failed' },
+  example: { connector: 'shipped-to-file', command: 'restart_failed' },
   needs: input => [on('connectors.control', 'connector', input.connector)],
   plan: async (context, input) => {
     precondition(
@@ -434,9 +434,9 @@ export const alterConnectorOffsets = write({
     reset_all: z.boolean().default(false).describe('Forget every offset, instead of offsets.'),
   }),
   example: {
-    connector: 'orders-to-file',
+    connector: 'shipped-archive',
     offsets: [
-      { partition: { kafka_topic: 'orders.created', kafka_partition: 0 }, offset: { kafka_offset: 100 } },
+      { partition: { kafka_topic: 'orders.shipped', kafka_partition: 0 }, offset: { kafka_offset: 100 } },
     ],
   },
   needs: input => [on('connectors.offsets.alter', 'connector', input.connector)],
@@ -510,7 +510,7 @@ export const deleteConnector = write({
   risky: true,
   noBreakGlass: true,
   input: z.object({ connector: connectorName }),
-  example: { connector: 'orders-to-file' },
+  example: { connector: 'shipped-to-file' },
   needs: input => [on('connectors.delete', 'connector', input.connector)],
   plan: async (context, input) => {
     const info = await context.connect().get<Info>(['connectors', input.connector]);

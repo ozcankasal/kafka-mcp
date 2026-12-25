@@ -35,7 +35,7 @@ export const listTransactions = read({
       .describe('Only transactions running at least this long.'),
     ...page,
   }),
-  example: { states: ['Ongoing'], min_age_seconds: 60 },
+  example: { states: ['Ongoing'] },
   needs: () => [],
   run: async (context, input) => {
     const { kafka } = context;
@@ -225,7 +225,7 @@ export const abortHangingTransaction = write({
   risky: true,
   noBreakGlass: true,
   input: z.object({ topic: topicName, partition: partitionId, producer_id: z.string().regex(/^\d+$/) }),
-  example: { topic: 'payments.settled', partition: 2, producer_id: '4021' },
+  example: { topic: 'orders.dev.scratch', partition: 0, producer_id: '4021' },
   needs: input => [on('transactions.abort', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     const { target, partitions } = await producers(kafka, input.topic, [input.partition]);

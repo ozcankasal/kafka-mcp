@@ -806,7 +806,7 @@ export const deleteRecords = write({
       .describe('An ISO time, "latest" for everything, or an offset together with one partition.'),
     partitions: z.array(partitionId).max(500).optional(),
   }),
-  example: { topic: 'orders.dev.test', before: '2026-12-01T00:00:00Z' },
+  example: { topic: 'orders.dev.scratch', before: 'latest' },
   needs: input => [on('records.delete', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     const target = await topic(kafka, input.topic);

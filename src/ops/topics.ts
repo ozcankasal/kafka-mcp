@@ -544,7 +544,7 @@ export const deleteTopic = write({
   risky: true,
   noBreakGlass: true,
   input: z.object({ topic: topicName }),
-  example: { topic: 'orders.dev.scratch', dry_run: true } as { topic: string },
+  example: { topic: 'orders.dev.scratch' },
   needs: input => [on('topics.delete', 'topic', input.topic)],
   plan: async ({ kafka, can }, input) => {
     const target = await topic(kafka, input.topic);

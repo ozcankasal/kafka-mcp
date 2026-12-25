@@ -274,7 +274,7 @@ export const electLeaders = write({
     partitions: z.array(partitionId).max(500).optional(),
     type: z.enum(['preferred', 'unclean']).default('preferred'),
   }),
-  example: { topic: 'orders.created' },
+  example: { topic: 'orders.dev.scratch' },
   needs: input => [on('topics.leaders.elect', 'topic', input.topic)],
   plan: async ({ kafka }, input) => {
     const target = await topic(kafka, input.topic);
