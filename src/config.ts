@@ -153,8 +153,21 @@ function anchorPaths(value: unknown, base: string): unknown {
   return value;
 }
 
+/** An empty url switches a service off, so that a variable can decide whether there is one. */
+function dropUnused(raw: any): unknown {
+  if (!Array.isArray(raw?.clusters)) return raw;
+  const used = ([name, value]: [string, any]) =>
+    !(['connect', 'schema_registry'].includes(name) && value?.url === '');
+  return {
+    ...raw,
+    clusters: raw.clusters.map((c: unknown) =>
+      c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(used)) : c,
+    ),
+  };
+}
+
 export function parseConfig(raw: unknown, base: string, env: NodeJS.ProcessEnv = process.env): Config {
-  const result = schema.safeParse(interpolate(raw, env));
+  const result = schema.safeParse(dropUnused(interpolate(raw, env)));
   if (!result.success) throw new Error(`Invalid configuration:\n${z.prettifyError(result.error)}`);
   const config = anchorPaths(result.data, base) as Config;
   const { server } = config;

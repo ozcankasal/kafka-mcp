@@ -37,6 +37,7 @@ const reader = (user: string): Entry[] => [
   // Offsets, transaction state and connector settings are not for reading.
   ['DENY', user, 'TOPIC', '__*', ['READ']],
   ['DENY', user, 'TOPIC', '_connect-*', ['READ']],
+  ['DENY', user, 'TOPIC', '_schemas', ['READ']],
 ];
 
 /** Topics, records and groups. Nothing that concerns the cluster or its security. */
@@ -47,6 +48,7 @@ const operator = (user: string): Entry[] => [
   ['ALLOW', user, 'TRANSACTIONAL_ID', '*', ['WRITE']],
   ['DENY', user, 'TOPIC', '__*', ['WRITE', 'DELETE', 'ALTER', 'ALTER_CONFIGS']],
   ['DENY', user, 'TOPIC', '_connect-*', ['WRITE', 'DELETE', 'ALTER', 'ALTER_CONFIGS']],
+  ['DENY', user, 'TOPIC', '_schemas', ['WRITE', 'DELETE', 'ALTER', 'ALTER_CONFIGS']],
 ];
 
 /** Cluster-level changes. Not a super user, and no right to read or write a single record. */
@@ -64,6 +66,8 @@ const admin = (user: string): Entry[] => [
     'gateway-reader',
     'gateway-operator',
     'gateway-admin',
+    'connect',
+    'schema-registry',
   ].map((name): Entry => ['DENY', user, 'USER', `User:${name}`, ['CREATE_TOKENS']]),
 ];
 
@@ -74,6 +78,12 @@ const connect = (user: string): Entry[] => [
   ['ALLOW', user, 'TOPIC', 'orders.*', ['READ', 'DESCRIBE']],
   ['ALLOW', user, 'TOPIC', 'files.*', ['READ', 'WRITE', 'CREATE', 'DESCRIBE']],
   ['ALLOW', user, 'TRANSACTIONAL_ID', 'connect-*', ['WRITE', 'DESCRIBE']],
+];
+
+const schemaRegistry = (user: string): Entry[] => [
+  ['ALLOW', user, 'CLUSTER', 'kafka-cluster', ['DESCRIBE']],
+  ['ALLOW', user, 'TOPIC', '_schemas', ['CREATE', 'READ', 'WRITE', 'DESCRIBE', 'DESCRIBE_CONFIGS']],
+  ['ALLOW', user, 'GROUP', 'schema-registry', ['READ', 'DESCRIBE']],
 ];
 
 const applications: Entry[] = [
@@ -90,6 +100,7 @@ export function developmentAcls() {
     ...operator('gateway-operator'),
     ...admin('gateway-admin'),
     ...connect('connect'),
+    ...schemaRegistry('schema-registry'),
     ...applications,
   ];
   return entries.flatMap(([permission, user, type, name, operations]) => {

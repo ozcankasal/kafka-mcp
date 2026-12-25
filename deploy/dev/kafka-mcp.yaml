@@ -42,6 +42,13 @@ clusters:
       allowed_plugins:
         - org.apache.kafka.connect.file.FileStreamSinkConnector
         - org.apache.kafka.connect.file.FileStreamSourceConnector
+    # An empty url switches a service off. This one runs with: docker compose --profile schemas up
+    schema_registry:
+      url: ${SCHEMA_REGISTRY_URL:-}
+      tls:
+        ca_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/ca.crt
+        cert_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.crt
+        key_file: ${PKI_DIR:-../../.local/pki}/gateway-operator/tls.key
 
 assistant:
   # "recorded" needs no model and no key. See docs/assistant.md for anthropic and openai.

@@ -36,6 +36,10 @@ export const developmentCluster = {
       'org.apache.kafka.connect.file.FileStreamSourceConnector',
     ],
   },
+  schema_registry: {
+    url: 'https://localhost:18081',
+    tls: { ca_file: `${pki}/gateway-operator/ca.crt`, ...files('gateway-operator') },
+  },
 };
 
 export interface TestGateway extends Gateway {

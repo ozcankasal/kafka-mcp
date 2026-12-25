@@ -60,7 +60,13 @@ async function compatibility(context: ReadContext, input: { subject: string } & 
       { verbose: true },
     );
   // 404: there is no earlier version to be compatible with.
-  return { compatible: result?.is_compatible ?? true, messages: result?.messages ?? [] };
+  return {
+    compatible: result?.is_compatible ?? true,
+    // The registry prints its own object in front of the reason a schema cannot be parsed.
+    messages: (result?.messages ?? []).map(m =>
+      m.replace(/^Invalid schema .*, details: /s, 'Not a valid schema: '),
+    ),
+  };
 }
 
 export const listSubjects = read({
