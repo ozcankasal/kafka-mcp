@@ -11,7 +11,11 @@ export interface TestServer extends TestGateway {
   app: HttpApp;
   token(principalId: string, days?: number): string;
   /** An MCP client of one protocol generation, connected over real HTTP. */
-  client(token: string, era: Era, options?: { answer?: 'accept' | 'decline' }): Promise<Client>;
+  client(
+    token: string,
+    era: Era,
+    options?: { answer?: 'accept' | 'decline'; query?: string },
+  ): Promise<Client>;
   /** A console session: a fetch function that is signed in. */
   signedIn(name: string): Promise<ConsoleSession>;
 }
@@ -62,7 +66,7 @@ export async function testServer(overrides: Record<string, any> = {}): Promise<T
         );
       }
       await client.connect(
-        new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+        new StreamableHTTPClientTransport(new URL(`${url}/mcp${options.query ?? ''}`), {
           authProvider: { token: async () => token },
         }),
       );

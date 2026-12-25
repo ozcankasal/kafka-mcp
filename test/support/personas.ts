@@ -23,9 +23,11 @@ const ROLES: Role[] = [
   },
   {
     name: 'on-call',
-    description: 'Sees the whole platform. Moves offsets with approval, or alone in an emergency.',
+    description:
+      'Sees the whole platform. Moves offsets and changes order topics with approval, offsets also alone in an emergency.',
     grants: [
       allow(['*.read'], ['*']),
+      allow(['topics.configs.alter'], ['topic:orders.*'], { requires: 'approval' }),
       allow(['groups.offsets.alter'], ['group:billing-service', 'group:test-*'], {
         requires: 'approval',
         breakGlass: true,
@@ -34,7 +36,7 @@ const ROLES: Role[] = [
   },
   {
     name: 'customer-analyst',
-    description: 'Counts and compares customers without seeing who they are.',
+    description: 'Counts and compares customers. Contact details are masked.',
     grants: [allow(['topics.read', 'records.read'], ['topic:customers.*'], { maxRecords: 100 })],
   },
   {

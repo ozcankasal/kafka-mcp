@@ -42,6 +42,8 @@ export interface GatewayPort {
   explain(need: Need, cluster: string): Decision;
   /** People who can change roles. */
   grantors(): string[];
+  /** People who can approve a change of this caller. */
+  approvers(): string[];
   /** A change request of this caller. */
   change(id: string): (Change & { url: string }) | undefined;
 }
@@ -63,6 +65,8 @@ export interface PlanResult<State = unknown> {
   binds: unknown;
   /** Carried to apply. Never leaves the process. */
   state: State;
+  /** Permissions for resources that only the cluster could name, on top of those from needs(). */
+  needs?: Need[];
 }
 
 export interface Outcome {

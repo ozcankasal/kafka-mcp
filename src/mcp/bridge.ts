@@ -69,7 +69,9 @@ export async function bridge(options: {
       if (id === undefined) return;
       if (text && isJson(text) && deliver(text)) return;
       const why =
-        response.status === 401 ? 'The gateway did not accept the token.' : `HTTP ${response.status}`;
+        response.status === 401
+          ? 'The gateway did not accept the token.'
+          : (explanation(text) ?? `HTTP ${response.status}`);
       options.onProblem?.(why);
       send({ jsonrpc: '2.0', id, error: { code: -32603, message: why } });
     } catch (error) {
@@ -128,4 +130,11 @@ async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string>
       end = buffer.indexOf('\n\n');
     }
   }
+}
+
+/** The message of an error that the gateway answered without JSON-RPC around it. */
+function explanation(text: string): string | undefined {
+  if (!isJson(text)) return undefined;
+  const message = (JSON.parse(text) as { error?: { message?: unknown } } | null)?.error?.message;
+  return typeof message === 'string' ? message : undefined;
 }

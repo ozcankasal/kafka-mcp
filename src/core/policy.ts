@@ -239,3 +239,24 @@ export function mayEver(roles: Role[], action: Action, clusters: string[]): bool
     ),
   );
 }
+
+/** Whoever asks, with every set of roles that has to agree. */
+export interface Holder {
+  roles: Role[];
+  /** An agent never gets more than the person who answers for it. */
+  ownerRoles?: Role[] | undefined;
+  /** A role that narrows the caller further. */
+  narrowedTo?: Role | undefined;
+}
+
+const layers = (holder: Holder): Role[][] => [
+  holder.roles,
+  ...(holder.ownerRoles ? [holder.ownerRoles] : []),
+  ...(holder.narrowedTo ? [[holder.narrowedTo]] : []),
+];
+
+export const decideFor = (holder: Holder, question: Question): Decision =>
+  combine(layers(holder).map(roles => decide(roles, question)));
+
+export const mayEverFor = (holder: Holder, action: Action, clusters: string[]): boolean =>
+  layers(holder).every(roles => mayEver(roles, action, clusters));

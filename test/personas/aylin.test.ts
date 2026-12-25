@@ -81,7 +81,7 @@ describe('Aylin, platform administrator', () => {
       reason: 'Reordering only looks at the last day.',
       plan: {
         changes: [{ what: 'retention.ms', before: '604800000', after: '86400000' }],
-        losses: [expect.stringContaining('deleted')],
+        losses: [expect.stringMatching(/^About \d+ records of 1,200: .*deletes them soon/)],
       },
     });
     expect(body.grant).toMatchObject({ role: 'reorder-agent' });

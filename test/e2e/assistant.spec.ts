@@ -9,7 +9,7 @@ test('the assistant answers from the live cluster with the rights of the person'
   await expect(deniz.locator('.call summary').first()).toContainText('done');
 
   // The next question goes to the same conversation. It asks for more than Deniz may do.
-  await deniz.getByLabel('Your question').fill('Keep orders.created for 14 days');
+  await deniz.getByLabel('Your question').fill('Keep payments.settled for 14 days');
   await deniz.keyboard.press('Enter');
   await expect(deniz.locator('.answer').last()).toContainText(/topics\.configs\.alter|may not|not allowed/i);
   // The end of the answer is not hidden behind the question box.

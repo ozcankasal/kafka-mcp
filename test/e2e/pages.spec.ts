@@ -50,6 +50,9 @@ test('nobody sees an error on the pages that the console offers them', async ({ 
   test.setTimeout(60_000);
   for (const who of ['deniz', 'elif', 'ines', 'mert'] satisfies Person[]) {
     const page = await as(who);
+    const refusals = async (): Promise<number> =>
+      (await (await page.request.get('/api/audit?decision=refused')).json()).total;
+    const before = await refusals();
     const links = await page
       .getByRole('navigation', { name: 'Pages' })
       .getByRole('link')
@@ -61,9 +64,7 @@ test('nobody sees an error on the pages that the console offers them', async ({ 
       await expect.soft(page.getByRole('alert'), `${who} on ${path}`).toHaveCount(0);
     }
     // Looking around leaves no refusals behind that nobody asked for.
-    await page.goto('/audit?decision=refused');
-    await expect(page.locator('main').getByText(/^Loading /)).toHaveCount(0);
-    if (who !== 'ines') await expect.soft(page.getByText('No entry fits these filters.')).toBeVisible();
+    expect.soft(await refusals(), who).toBe(before);
   }
 });
 

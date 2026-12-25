@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { api, useApi } from '../api.ts';
 import { Link } from '../router.tsx';
-import { Button, Copy, Field, Loading, Pre, Problem, Section, useDoing, useSession } from '../ui.tsx';
+import { Button, Check, Copy, Field, Loading, Pre, Problem, Section, useDoing, useSession } from '../ui.tsx';
 import type { Directory } from './people.tsx';
 
 interface Client {
   name: string;
   where: string;
-  text(url: string, token: string): string;
+  text(address: string, token: string): string;
 }
 
 const json = (value: unknown): string => JSON.stringify(value, null, 2);
@@ -16,19 +16,19 @@ const CLIENTS: Client[] = [
   {
     name: 'Claude Code',
     where: 'Run this in a terminal.',
-    text: (url, token) =>
-      `claude mcp add --transport http kafka ${url}/mcp \\\n  --header "Authorization: Bearer ${token}"`,
+    text: (address, token) =>
+      `claude mcp add --transport http kafka "${address}" \\\n  --header "Authorization: Bearer ${token}"`,
   },
   {
     name: 'VS Code',
     where: 'Save this as .vscode/mcp.json. VS Code asks for the token once and keeps it safe.',
-    text: url =>
+    text: address =>
       json({
         inputs: [{ type: 'promptString', id: 'kafka-token', description: 'Kafka MCP token', password: true }],
         servers: {
           kafka: {
             type: 'http',
-            url: `${url}/mcp`,
+            url: address,
             headers: { Authorization: `Bearer \${input:kafka-token}` },
           },
         },
@@ -37,19 +37,20 @@ const CLIENTS: Client[] = [
   {
     name: 'Cursor',
     where: 'Add this to ~/.cursor/mcp.json.',
-    text: (url, token) =>
-      json({ mcpServers: { kafka: { url: `${url}/mcp`, headers: { Authorization: `Bearer ${token}` } } } }),
+    text: (address, token) =>
+      json({ mcpServers: { kafka: { url: address, headers: { Authorization: `Bearer ${token}` } } } }),
   },
   {
     name: 'Claude Desktop',
-    where: 'Add this to claude_desktop_config.json. The bridge turns stdio into HTTP.',
-    text: (url, token) =>
+    where:
+      'Build the bridge once with “npm install && npm run build” in a clone of the repository. Then add this to claude_desktop_config.json, with the path of your clone. It needs Node 24.6 or later.',
+    text: (address, token) =>
       json({
         mcpServers: {
           kafka: {
-            command: 'kafka-mcp',
-            args: ['stdio'],
-            env: { KAFKA_MCP_URL: `${url}/mcp`, KAFKA_MCP_TOKEN: token },
+            command: 'node',
+            args: ['/path/to/kafka-mcp/dist/main.js', 'stdio'],
+            env: { KAFKA_MCP_URL: address, KAFKA_MCP_TOKEN: token },
           },
         },
       }),
@@ -57,7 +58,7 @@ const CLIENTS: Client[] = [
   {
     name: 'Anything else',
     where: 'Any client that speaks MCP over streamable HTTP needs just these two.',
-    text: (url, token) => `URL:            ${url}/mcp\nAuthorization:  Bearer ${token}`,
+    text: (address, token) => `URL:            ${address}\nAuthorization:  Bearer ${token}`,
   },
 ];
 
@@ -67,6 +68,7 @@ export function Connect() {
   const [who, setWho] = useState(person.id);
   const [client, setClient] = useState(CLIENTS[0]!.name);
   const [token, setToken] = useState<string>();
+  const [everything, setEverything] = useState(false);
   const doing = useDoing();
   const chosen = CLIENTS.find(c => c.name === client)!;
   const create = () =>
@@ -78,7 +80,7 @@ export function Connect() {
       });
       setToken(made.token);
     });
-  const text = chosen.text(url, token ?? '<your token>');
+  const text = chosen.text(`${url}/mcp${everything ? '?toolsets=all' : ''}`, token ?? '<your token>');
   return (
     <div className="stack wide">
       <div className="stack">
@@ -146,6 +148,12 @@ export function Connect() {
             </Button>
           ))}
         </fieldset>
+        <Check
+          label="List every tool that the roles allow"
+          hint="Otherwise only the toolsets that are switched on for this person or agent. A shorter list is easier for a model."
+          checked={everything}
+          onChange={setEverything}
+        />
       </Section>
       <Section title="3. Set it up">
         {doing.error && <Problem error={doing.error} />}

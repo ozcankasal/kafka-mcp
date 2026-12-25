@@ -21,6 +21,37 @@ export const TOOLSETS = [
 ] as const;
 export type Toolset = (typeof TOOLSETS)[number];
 export const DEFAULT_TOOLSETS: Toolset[] = ['cluster', 'topics', 'configs', 'records', 'groups'];
+/** What each toolset is for, in the few words a model needs to know that it exists. */
+export const TOOLSET_USE: Record<Toolset, string> = {
+  cluster: 'health, brokers and disks',
+  topics: 'topics and their settings',
+  configs: 'broker, group and logger settings',
+  records: 'reading and writing records, queues',
+  groups: 'consumer groups, lag and offsets',
+  partitions: 'moving partitions, leader election',
+  transactions: 'open and hanging transactions',
+  security: 'ACLs, SCRAM users and delegation tokens',
+  quotas: 'client quotas',
+  connect: 'Kafka Connect',
+  schemas: 'Schema Registry',
+  nodes: 'feature levels, brokers and voters',
+};
+
+/** Reads ?toolsets=all or ?toolsets=topics,security from the address a client was given. */
+export function requestedToolsets(url: URL): Toolset[] | undefined {
+  const wanted = url.searchParams.get('toolsets');
+  if (wanted === null) return undefined;
+  if (wanted === 'all') return [...TOOLSETS];
+  const names = wanted.split(',').map(name => name.trim());
+  const unknown = names.filter(name => !(TOOLSETS as readonly string[]).includes(name));
+  if (unknown.length) {
+    throw new GatewayError(
+      'invalid_arguments',
+      `There is no toolset "${unknown[0]}". Use all, or some of ${TOOLSETS.join(', ')}.`,
+    );
+  }
+  return names as Toolset[];
+}
 
 export interface Principal {
   id: string;
@@ -37,6 +68,8 @@ export interface Access {
   principal: Principal;
   owner?: Principal | undefined;
   roles: Role[];
+  /** For agents: the roles of the person who answers for it, which it never exceeds. */
+  ownerRoles?: Role[] | undefined;
 }
 
 export interface TokenInfo {
@@ -193,14 +226,20 @@ export class Directory {
     if (!principal || principal.disabled) return undefined;
     const owner = principal.owner_id ? this.principal(principal.owner_id) : undefined;
     if (principal.kind === 'agent' && (!owner || owner.disabled)) return undefined;
-    const roles = this.#db
-      .all<{ name: string; description: string; grants: string }>(
-        `SELECT name, description, grants FROM roles
+    const rolesOf = (principalId: string): Role[] =>
+      this.#db
+        .all<{ name: string; description: string; grants: string }>(
+          `SELECT name, description, grants FROM roles
          WHERE name IN (SELECT role_name FROM principal_roles WHERE principal_id = ?) ORDER BY name`,
-        id,
-      )
-      .map(r => ({ ...r, grants: JSON.parse(r.grants) as Role['grants'] }));
-    return { principal, owner, roles };
+          principalId,
+        )
+        .map(r => ({ ...r, grants: JSON.parse(r.grants) as Role['grants'] }));
+    return {
+      principal,
+      owner,
+      roles: rolesOf(id),
+      ...(principal.kind === 'agent' ? { ownerRoles: rolesOf(owner!.id) } : {}),
+    };
   }
 
   createPrincipal(input: {

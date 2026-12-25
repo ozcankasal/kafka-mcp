@@ -18,12 +18,24 @@ beforeAll(async () => {
 afterAll(() => s.close());
 
 describe('Mert, an analyst', () => {
-  it('asks for 10,000 records, gets at most 100, and is told so', async () => {
+  it('asks for 10,000 records of a small topic and gets all of them, without a warning', async () => {
     const answer = await mert('kafka_read_records', { topic, from: 'oldest', limit: 10_000 });
-    expect(answer.records.length).toBeGreaterThan(40);
-    expect(answer.records.length).toBeLessThanOrEqual(100);
-    expect(JSON.stringify(answer)).toMatch(/100/);
+    expect(answer.returned).toBe(49);
+    expect(answer.note).toBeUndefined();
     clean(answer);
+  });
+
+  it('is told that values are masked, what a hash is good for, and who can change that', async () => {
+    const answer = await mert('kafka_read_records', { topic, limit: 5 });
+    expect(answer.masking_note).toContain('Equal hashes mean equal values');
+    expect(answer.masking_note).toContain('Aylin');
+  });
+
+  it('counts customers per country without reading them one by one', async () => {
+    const answer = await mert('kafka_read_records', { topic, from: 'oldest', count_by: 'country' });
+    expect(answer.total).toBe(49);
+    expect(answer.counts.length).toBeGreaterThan(1);
+    expect(answer.records).toBeUndefined();
   });
 
   it('counts different addresses without seeing one', async () => {

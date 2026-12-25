@@ -71,6 +71,9 @@ describe('the MCP endpoint', () => {
   it('refuses bodies above the limit', async () => {
     const response = await post({}, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x'.repeat(5_000_000) }));
     expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+      error: { code: 'invalid_arguments', message: 'The request is larger than 4 MiB.' },
+    });
   });
 
   it('blocks an address that keeps guessing tokens', async () => {

@@ -626,6 +626,7 @@ function PlanDetails({ plan }: { plan: Plan }) {
 const OUTCOME: Record<string, [kind: string, words: string]> = {
   dry_run: ['allowed', 'This is the plan. Nothing has changed.'],
   approval_required: ['waiting', 'Nothing has changed yet. Another person has to approve this.'],
+  confirmation_required: ['waiting', 'Nothing has changed yet. Confirm it under Approvals.'],
   verified: ['approved', 'Done, and read back to check.'],
   accepted_pending: ['approved', 'Kafka accepted it and is still working on it.'],
   failed: ['refused', 'It failed.'],

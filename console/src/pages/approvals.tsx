@@ -275,7 +275,10 @@ export function PlanTable({ change }: { change: Pick<Change, 'plan'> }) {
         {plan.validated_by === 'broker'
           ? 'Kafka checked this plan and accepts it.'
           : 'The gateway worked this out. Kafka offers no check in advance for this change.'}
-        {plan.rollback && ' It can be undone with one call, which the requester gets with the result.'}
+        {plan.rollback &&
+          (plan.losses?.length
+            ? ' One call can undo the change itself, but it does not bring back what is lost.'
+            : ' It can be undone with one call, which the requester gets with the result.')}
       </p>
     </div>
   );

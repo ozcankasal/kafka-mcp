@@ -24,6 +24,30 @@ export const listClusters = read({
   }),
 });
 
+const ALIASES: Record<string, string> = {
+  schema: 'subject',
+  acl: 'cluster',
+  broker: 'cluster',
+  user: 'principal',
+};
+
+/** The name that shares the most words with a wrong guess. */
+function closest(guess: string, names: readonly string[]): string | undefined {
+  const alias = ALIASES[guess];
+  if (alias && names.includes(alias)) return alias;
+  const words = guess
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  const score = (name: string) => {
+    const parts = name.split(/[._]/);
+    return words.filter((w, i) => parts.some(p => p === w || p === `${w}s`) || (i > 0 && name.includes(w)))
+      .length;
+  };
+  const best = names.toSorted((a, b) => score(b) - score(a))[0];
+  return best && score(best) > 0 ? best : undefined;
+}
+
 export const accessExplain = read({
   name: 'kafka_access_explain',
   title: 'Explain access',
@@ -36,23 +60,33 @@ export const accessExplain = read({
     action: z.string().describe('Permission name, for example topics.create.'),
     resource: z
       .string()
-      .describe('type:name, for example topic:orders.created. Cluster-wide actions use cluster:kafka.'),
+      .describe(
+        `type:name, for example topic:orders.created. The types are ${RESOURCE_TYPES.join(', ')}. Cluster-wide actions use cluster:kafka.`,
+      ),
     cluster: z.string().optional().describe('Cluster id. May be left out when there is only one.'),
   }),
   example: { action: 'topics.create', resource: 'topic:orders.returns' },
   needs: () => [],
   run: async ({ gateway }, input) => {
     if (!ACTION_NAMES.includes(input.action as Action)) {
-      throw new GatewayError('invalid_arguments', `"${input.action}" is not a permission.`, {
-        details: { permissions: ACTION_NAMES },
-      });
+      const alike = closest(input.action, ACTION_NAMES);
+      throw new GatewayError(
+        'invalid_arguments',
+        `"${input.action}" is not a permission.${alike ? ` Did you mean ${alike}?` : ''}`,
+        { details: { permissions: ACTION_NAMES } },
+      );
     }
     const separator = input.resource.indexOf(':');
     const type = input.resource.slice(0, separator) as ResourceType;
     if (!RESOURCE_TYPES.includes(type)) {
-      throw new GatewayError('invalid_arguments', 'Write the resource as type:name.', {
-        details: { types: RESOURCE_TYPES },
-      });
+      const alike = separator > 0 ? closest(type, RESOURCE_TYPES) : undefined;
+      throw new GatewayError(
+        'invalid_arguments',
+        separator > 0
+          ? `There is no resource type "${type}".${alike ? ` Did you mean ${alike}?` : ''}`
+          : 'Write the resource as type:name.',
+        { details: { types: RESOURCE_TYPES } },
+      );
     }
     const visible = gateway.clusters();
     const cluster = input.cluster ?? (visible.length === 1 ? visible[0]!.id : undefined);
@@ -91,8 +125,12 @@ export const getChangeRequest = read({
   run: async ({ gateway }, { id }) => {
     const change = gateway.change(id);
     if (!change) throw missing('Change request', id);
+    const approvers = gateway.approvers();
     const next = {
-      pending: 'Wait for a decision.',
+      pending:
+        change.requirement === 'confirm'
+          ? 'Your user, or the owner of this agent, opens the link and confirms it. Then repeat the call.'
+          : `Wait until somebody approves it at the link${approvers.length ? `: ${approvers.join(', ')}` : ''}. Then repeat the call.`,
       approved: `Repeat ${change.operation} with the same arguments before it expires.`,
       rejected: 'Refused. Read the note before asking again.',
       expired: 'Nobody decided in time. Repeat the call to ask again.',

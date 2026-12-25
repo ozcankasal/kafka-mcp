@@ -20,8 +20,8 @@ export interface Plan {
   irreversible?: boolean;
   /** A resource name the approver has to type. Set for irreversible changes. */
   type_to_confirm?: string;
-  /** The call that would undo this change. */
-  rollback?: { tool: string; arguments: Record<string, unknown> };
+  /** The call that would undo this change, and whether that needs a second person itself. */
+  rollback?: { tool: string; arguments: Record<string, unknown>; needs_approval?: boolean };
   /** Whether Kafka itself checked the request or only the gateway did. */
   validated_by: 'broker' | 'gateway';
 }

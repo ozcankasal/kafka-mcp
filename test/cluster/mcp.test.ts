@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { operations } from '../../src/ops/registry.ts';
 import { allow, unique } from '../support/harness.ts';
 import { call, ERAS, type TestServer, testServer } from '../support/mcp.ts';
 
@@ -29,6 +30,24 @@ describe.each(ERAS)('an MCP client of the %s protocol', era => {
         openWorldHint: false,
       });
     }
+  });
+
+  it('says which tools it could have besides the listed ones, and lists them when the address asks', async () => {
+    const owner = server.caller(unique('owner'), [allow(['*'])]);
+    const token = server.token(owner.principal.id);
+    const client = await server.client(token, era);
+    const listed = async (c: typeof client) => (await c.listTools()).tools.map(t => t.name);
+    expect(await listed(client)).not.toContain('kafka_create_acls');
+    expect(client.getInstructions()).toMatch(/security.*ACLs/s);
+    expect(client.getInstructions()).toContain('?toolsets=');
+    const some = await server.client(token, era, { query: '?toolsets=security' });
+    expect(await listed(some)).toContain('kafka_create_acls');
+    expect(await listed(some)).not.toContain('kafka_list_topics');
+    const all = await server.client(token, era, { query: '?toolsets=all' });
+    expect(await listed(all)).toHaveLength(operations.size);
+    const viewer = server.caller(unique('viewer'), [allow(['topics.read'])]);
+    const nosy = await server.client(server.token(viewer.principal.id), era, { query: '?toolsets=all' });
+    expect(await listed(nosy)).not.toContain('kafka_create_acls');
   });
 
   it('explains a call to a tool that is not offered, and audits it', async () => {
@@ -102,7 +121,8 @@ describe.each(ERAS)('an MCP client of the %s protocol', era => {
       ref: { type: 'ref/prompt', name: 'investigate-consumer-lag' },
       argument: { name: 'group', value: 'bill' },
     });
-    expect(completion.values).toEqual(['billing-service']);
+    // Other tests make groups with a similar name.
+    expect(completion.values).toContain('billing-service');
   });
 
   it('cannot apply a change that needs approval before another person approved it, and then once', async () => {
@@ -166,7 +186,8 @@ describe('confirming a change in the client', () => {
       topic: unique('test.confirm'),
       partitions: 1,
     });
-    expect(data).toMatchObject({ status: 'approval_required', requires: 'confirm' });
+    expect(data).toMatchObject({ status: 'confirmation_required', requires: 'confirm' });
+    expect(data.change_request.url).toContain('/approvals/');
   });
 
   it('never satisfies a grant that needs approval', async () => {

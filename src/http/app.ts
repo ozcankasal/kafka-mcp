@@ -18,11 +18,27 @@ import { z } from 'zod';
 import { adminApi } from '../admin/api.ts';
 import { AttemptLimiter, Authenticator, callerOf } from '../auth/authenticator.ts';
 import { publicUrl } from '../config.ts';
+import { requestedToolsets } from '../core/directory.ts';
 import { type ErrorCode, GatewayError, toErrorBody } from '../core/errors.ts';
 import { SCOPES } from '../core/pipeline.ts';
 import { newId } from '../core/secrets.ts';
 import type { Gateway } from '../gateway.ts';
 import { McpFactory } from '../mcp/server.ts';
+
+/** Room for a schema or a hundred records, and an end for everything else. */
+const MAX_MESSAGE = 4 * 1_048_576;
+
+const limitBody = (maxSize: number) =>
+  bodyLimit({
+    maxSize,
+    onError: c => {
+      const message = `The request is larger than ${maxSize / 1_048_576} MiB.`;
+      return c.json(
+        { error: toErrorBody(new GatewayError('invalid_arguments', message), newId('req')) },
+        413,
+      );
+    },
+  });
 
 const STATUS: Partial<Record<ErrorCode, ContentfulStatusCode>> = {
   invalid_arguments: 400,
@@ -64,8 +80,13 @@ export function createApp(gateway: Gateway, consoleDir?: string): HttpApp {
   const metadataUrl = oidc ? getOAuthProtectedResourceMetadataUrl(authenticator.resource) : undefined;
 
   const mcp = createMcpHandler(
-    ({ era, authInfo, requestInfo }) =>
-      servers.create(callerOf(authInfo!), era, requestInfo?.headers.get('user-agent') ?? null),
+    ({ era, authInfo, requestInfo }) => {
+      const caller = callerOf(authInfo!);
+      // The address can ask for other tools than usual. What is allowed does not depend on it.
+      const toolsets = requestInfo && requestedToolsets(new URL(requestInfo.url));
+      if (toolsets) caller.principal = { ...caller.principal, toolsets };
+      return servers.create(caller, era, requestInfo?.headers.get('user-agent') ?? null);
+    },
     {
       onerror: error => log({ level: 'info', event: 'mcp_rejected', cause: error.message }),
       logger: { warn: message => log({ level: 'info', event: 'mcp', message: String(message) }) },
@@ -144,6 +165,7 @@ export function createApp(gateway: Gateway, consoleDir?: string): HttpApp {
     }),
   );
 
+  app.use('/mcp', limitBody(MAX_MESSAGE));
   app.all('/mcp', async c => {
     if (c.req.method !== 'POST') {
       return c.json(
@@ -154,6 +176,7 @@ export function createApp(gateway: Gateway, consoleDir?: string): HttpApp {
         },
       );
     }
+    requestedToolsets(new URL(c.req.url));
     const from = address(c);
     const wait = failures.blocked(from);
     if (wait) return c.json({ error: 'too_many_requests' }, 429, { 'retry-after': String(wait) });
@@ -194,7 +217,7 @@ export function createApp(gateway: Gateway, consoleDir?: string): HttpApp {
     c.header('cache-control', 'no-store');
     return await next();
   });
-  app.use('/api/*', bodyLimit({ maxSize: 1_048_576 }));
+  app.use('/api/*', limitBody(1_048_576));
   app.route('/api', adminApi(gateway, address));
   app.all('/api/*', c =>
     c.json({ error: { code: 'not_found_or_denied', message: 'There is no such address.' } }, 404),

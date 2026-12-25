@@ -4,9 +4,11 @@ import {
   combine,
   type Decision,
   decide,
+  decideFor,
   type Grant,
   matchesPattern,
   mayEver,
+  mayEverFor,
   type Requirement,
   type Resource,
 } from '../../src/core/policy.ts';
@@ -130,4 +132,30 @@ it('offers an operation when any grant could allow it somewhere', () => {
   expect(mayEver(roles, 'topics.create', ['dev'])).toBe(true);
   expect(mayEver(roles, 'topics.create', ['prod'])).toBe(false);
   expect(mayEver(role(grant({ effect: 'deny' })), 'topics.read', ['dev'])).toBe(false);
+});
+
+describe('an agent', () => {
+  const question = { action: 'topics.delete' as const, cluster: 'dev', resource: topic('orders.created') };
+  const all = role(grant({ actions: ['topics.*'] }));
+  const some = role(grant({ actions: ['topics.*'], resources: ['topic:payments.*'] }));
+  const careful = role(grant({ actions: ['topics.*'], requires: 'approval' }));
+
+  it('never gets more than the person who answers for it', () => {
+    expect(decideFor({ roles: all, ownerRoles: all }, question).allowed).toBe(true);
+    expect(decideFor({ roles: all, ownerRoles: some }, question).allowed).toBe(false);
+    expect(decideFor({ roles: some, ownerRoles: all }, question).allowed).toBe(false);
+    expect(decideFor({ roles: all, ownerRoles: [] }, question).allowed).toBe(false);
+    expect(mayEverFor({ roles: all, ownerRoles: [] }, 'topics.delete', ['dev'])).toBe(false);
+  });
+  it('needs the approval that its person would need', () => {
+    expect(decideFor({ roles: all, ownerRoles: careful }, question).requires).toBe('approval');
+  });
+  it('can be narrowed further, and a deny of either side holds', () => {
+    expect(decideFor({ roles: all, ownerRoles: all, narrowedTo: some[0] }, question).allowed).toBe(false);
+    const never = role(
+      grant({ actions: ['topics.*'] }),
+      grant({ effect: 'deny', actions: ['topics.delete'] }),
+    );
+    expect(decideFor({ roles: all, ownerRoles: never }, question).allowed).toBe(false);
+  });
 });

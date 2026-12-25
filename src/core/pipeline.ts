@@ -15,7 +15,7 @@ import type { Database } from '../store/db.ts';
 import type { AuditBody, AuditEntry, AuditLog } from './audit.ts';
 import { digest, plain } from './canonical.ts';
 import type { Change, Changes, Plan } from './changes.ts';
-import type { Access, Directory } from './directory.ts';
+import type { Access, Directory, Principal } from './directory.ts';
 import { type ErrorBody, GatewayError, toErrorBody } from './errors.ts';
 import { Limiter } from './limiter.ts';
 import { Masker } from './masking.ts';
@@ -24,7 +24,9 @@ import {
   combine,
   type Decision,
   decide,
-  mayEver,
+  decideFor,
+  type Holder,
+  mayEverFor,
   type Requirement,
   type Role,
   stricter,
@@ -60,6 +62,8 @@ export interface WriteReply {
   status: WriteStatus;
   summary: string;
   requires?: Requirement;
+  /** People who could approve this right now. */
+  can_be_approved_by?: string[];
   plan?: Plan;
   change_request?: ChangeRef;
   result?: unknown;
@@ -157,25 +161,36 @@ export class Pipeline {
     return intents.length;
   }
 
-  decide(caller: Pick<Caller, 'roles' | 'narrowedTo'>, need: Need, cluster: string): Decision {
-    const own = decide(caller.roles, { ...need, cluster });
-    if (!caller.narrowedTo || !own.allowed) return own;
-    return combine([own, decide([caller.narrowedTo], { ...need, cluster })]);
+  decide(caller: Holder & { owner?: Principal | undefined }, need: Need, cluster: string): Decision {
+    const question = { ...need, cluster };
+    const decision = decideFor(caller, question);
+    if (decision.allowed || !caller.ownerRoles || decide(caller.ownerRoles, question).allowed)
+      return decision;
+    if (!decide(caller.roles, question).allowed) return decision;
+    // An agent hears that its owner is the limit, but not which roles the owner has.
+    const { matched, ...rest } = decision;
+    return {
+      ...rest,
+      reason: `${caller.owner?.name ?? 'The owner'} answers for this agent and may not do ${need.action} on ${need.resource.type} "${need.resource.name}" on ${cluster}, so the agent may not either.`,
+    };
   }
 
-  /** Whether an operation makes sense for this caller at all. Used to build tool lists. */
-  offers(caller: Pick<Caller, 'roles' | 'narrowedTo' | 'principal'>, op: Operation): boolean {
+  /** Whether an operation belongs in the tool list of this caller. */
+  offers(caller: Holder & Pick<Caller, 'principal'>, op: Operation): boolean {
+    return (
+      op.toolset === 'core' || (caller.principal.toolsets.includes(op.toolset) && this.usable(caller, op))
+    );
+  }
+
+  /** Whether an operation makes sense for this caller at all, listed or not. */
+  usable(caller: Holder, op: Operation): boolean {
     if (op.toolset === 'core') return true;
-    if (!caller.principal.toolsets.includes(op.toolset)) return false;
     const clusters = this.#deps.config.clusters
       .filter(c => op.kind === 'read' || !c.read_only)
       .filter(c => op.toolset !== 'connect' || c.connect)
       .filter(c => op.toolset !== 'schemas' || c.schema_registry)
       .map(c => c.id);
-    return (
-      mayEver(caller.roles, op.action, clusters) &&
-      (!caller.narrowedTo || mayEver([caller.narrowedTo], op.action, clusters))
-    );
+    return mayEverFor(caller, op.action, clusters);
   }
 
   /** Permission for the gateway's own administration. Refusals are audited here, successes by the caller. */
@@ -304,12 +319,7 @@ export class Pipeline {
   /** The clusters on which the caller may do anything at all. */
   visibleClusters(caller: Caller): ClusterConfig[] {
     const actions = new Set([...this.#deps.operations.values()].map(op => op.action));
-    return this.#deps.config.clusters.filter(c =>
-      [...actions].some(
-        a =>
-          mayEver(caller.roles, a, [c.id]) && (!caller.narrowedTo || mayEver([caller.narrowedTo], a, [c.id])),
-      ),
-    );
+    return this.#deps.config.clusters.filter(c => [...actions].some(a => mayEverFor(caller, a, [c.id])));
   }
 
   #authorize(caller: Caller, op: Operation, needs: Need[], cluster: ClusterConfig): Decision {
@@ -317,8 +327,7 @@ export class Pipeline {
       return { allowed: true, requires: 'none', breakGlass: false, reason: 'Available to everyone.' };
     }
     if (needs.length === 0) {
-      const roles = caller.narrowedTo ? [caller.narrowedTo] : caller.roles;
-      if (mayEver(caller.roles, op.action, [cluster.id]) && mayEver(roles, op.action, [cluster.id])) {
+      if (mayEverFor(caller, op.action, [cluster.id])) {
         return {
           allowed: true,
           requires: 'none',
@@ -352,16 +361,30 @@ export class Pipeline {
     });
   }
 
+  /** People who can change roles. */
   #grantors(): string[] {
+    return this.#peopleWho('gateway.roles.manage', 'roles').map(p => p.name);
+  }
+
+  /** People who can approve what this caller asks for. Nobody approves for themselves or their agents. */
+  approvers(caller: Pick<Caller, 'principal'>): string[] {
+    const { id, owner_id } = caller.principal;
+    return this.#peopleWho('gateway.approvals.decide', 'approvals')
+      .filter(p => p.id !== id && p.id !== owner_id)
+      .map(p => p.name);
+  }
+
+  #peopleWho(action: Action, name: string): Principal[] {
     const { directory } = this.#deps;
     return directory
       .principals()
       .filter(p => p.kind === 'human' && !p.disabled)
       .filter(p => {
         const access = directory.access(p.id);
-        return access && mayEver(access.roles, 'gateway.roles.manage', ['gateway']);
-      })
-      .map(p => p.name);
+        return (
+          access && this.decide(access, { action, resource: { type: 'gateway', name } }, 'gateway').allowed
+        );
+      });
   }
 
   #readContext(caller: Caller, op: Operation, cluster: ClusterConfig, decision: Decision): ReadContext {
@@ -383,7 +406,8 @@ export class Pipeline {
           { action: 'records.read_unmasked', resource: { type: 'topic', name: topic } },
           cluster.id,
         );
-        if (raw.allowed) return undefined;
+        // The assistant sends what it reads to a model provider. A right to see a value is not that.
+        if (raw.allowed && caller.via !== 'assistant') return undefined;
         return new Masker(directory.maskingRules(), cluster.id, topic, value => keys.hmac('masking', value));
       },
       cursor: {
@@ -415,6 +439,7 @@ export class Pipeline {
         clusters: () => this.visibleClusters(caller),
         explain: (need, id) => this.decide(caller, need, id),
         grantors: () => this.#grantors(),
+        approvers: () => this.approvers(caller),
         change: id => {
           const change = changes.get(id);
           return change?.principal_id === caller.principal.id
@@ -451,11 +476,18 @@ export class Pipeline {
       throw new GatewayError('denied', `Cluster "${cluster.id}" is read-only in the gateway configuration.`);
     }
 
-    const risky = typeof op.risky === 'function' ? op.risky(input) : (op.risky ?? false);
-    let requires = risky ? stricter(run.decision.requires, cluster.risky_changes) : run.decision.requires;
+    const planned = await op.plan(context, input);
+    let { decision } = run;
+    if (planned.needs?.length) {
+      const found = this.#authorize(caller, op, planned.needs, cluster);
+      // Without a need of its own, the operation was only let through to look at the cluster.
+      decision = decision.matched ? combine([decision, found]) : found;
+    }
+    const risky = isRisky(op, input);
+    let requires = risky ? stricter(decision.requires, cluster.risky_changes) : decision.requires;
     if (
       requires === 'approval' &&
-      run.decision.breakGlass &&
+      decision.breakGlass &&
       !op.noBreakGlass &&
       caller.principal.kind === 'human'
     ) {
@@ -466,8 +498,17 @@ export class Pipeline {
       }
     }
 
-    const planned = await op.plan(context, input);
     const plan = plain(planned.plan) as Plan;
+    if (plan.rollback) {
+      const undo = this.#deps.operations.get(plan.rollback.tool);
+      if (
+        undo?.kind === 'write' &&
+        isRisky(undo, plan.rollback.arguments) &&
+        cluster.risky_changes === 'approval'
+      )
+        plan.rollback.needs_approval = true;
+    }
+    const approvers = requires === 'approval' ? { can_be_approved_by: this.approvers(caller) } : {};
     const fingerprint = digest(planned.binds);
     trace.body.summary = plan.title;
     const reply = (data: WriteReply): Reply => ({
@@ -490,6 +531,7 @@ export class Pipeline {
         status: 'dry_run',
         summary: `${plan.title}. Nothing was changed. ${then[requires]}`,
         requires,
+        ...approvers,
         plan,
       });
     }
@@ -540,12 +582,13 @@ export class Pipeline {
       }
       if (change.status === 'pending') {
         this.#record(op.name, { kind: 'call', decision: 'waiting', outcome: 'pending', requestId }, trace);
-        const who =
-          change.requirement === 'approval' ? 'another person approves it' : 'you or the owner confirm it';
+        const asked = change.requirement === 'approval';
+        const who = asked ? 'another person approves it' : 'you or the owner confirm it';
         return reply({
-          status: 'approval_required',
+          status: asked ? 'approval_required' : 'confirmation_required',
           summary: `${plan.title}: nothing happens until ${who} in the console. Repeat the identical call afterwards.`,
           requires: change.requirement,
+          ...(asked ? approvers : {}),
           plan: change.plan,
           change_request: this.changeRef(change),
         });
@@ -705,6 +748,10 @@ export class Pipeline {
     }
     return { ok: false, requestId, error: body };
   }
+}
+
+function isRisky(op: WriteOperation, input: Record<string, unknown>): boolean {
+  return typeof op.risky === 'function' ? op.risky(input) : (op.risky ?? false);
 }
 
 interface Trace {

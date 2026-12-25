@@ -14,6 +14,8 @@ import {
   ACTIONS,
   type Action,
   decide,
+  decideFor,
+  type Holder,
   RESOURCE_TYPES,
   type Resource,
   type ResourceType,
@@ -281,7 +283,7 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
           await stream.sleep(15_000);
           const access = directory.session(secret) && directory.access(caller.principal.id);
           if (!access) break;
-          caller.roles = access.roles;
+          Object.assign(caller, access);
           await stream.writeSSE({ event: 'ping', data: '{}' });
         }
       } finally {
@@ -371,7 +373,10 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
       grant: grant && {
         role: grant.role,
         number: grant.index + 1,
-        text: access?.roles.find(r => r.name === grant.role)?.grants[grant.index] ?? null,
+        text:
+          [...(access?.roles ?? []), ...(access?.ownerRoles ?? [])].find(r => r.name === grant.role)?.grants[
+            grant.index
+          ] ?? null,
       },
       // What the requester did before it asked is often the best explanation.
       before: asked
@@ -698,19 +703,24 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
       .query({ limit: 5_000 })
       .filter(e => (e.kind === 'call' || e.kind === 'intent') && e.body.action && e.body.resources?.length)
       .slice(0, 500);
-    const access = new Map<string, Role[] | undefined>();
+    const access = new Map<string, Holder | undefined>();
     const differences = [];
     let affected = 0;
     for (const call of calls) {
       const id = call.principal_id ?? '';
-      if (!access.has(id)) access.set(id, directory.access(id)?.roles);
-      const roles = access.get(id);
-      if (!roles?.some(r => r.name === draft.name)) continue;
+      if (!access.has(id)) access.set(id, directory.access(id));
+      const holder = access.get(id);
+      if (![...(holder?.roles ?? []), ...(holder?.ownerRoles ?? [])].some(r => r.name === draft.name))
+        continue;
       affected += 1;
-      const with_draft = roles.map(r => (r.name === draft.name ? draft : r));
-      const verdict = (given: Role[]) => {
+      const drafted = (roles: Role[]) => roles.map(r => (r.name === draft.name ? draft : r));
+      const with_draft: Holder = {
+        roles: drafted(holder!.roles),
+        ownerRoles: holder!.ownerRoles && drafted(holder!.ownerRoles),
+      };
+      const verdict = (given: Holder) => {
         const all = call.body.resources!.map(r =>
-          decide(given, {
+          decideFor(given, {
             action: call.body.action as Action,
             cluster: call.cluster ?? '',
             resource: parseResource(r),
@@ -724,7 +734,7 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
               ? 'confirm'
               : 'allowed';
       };
-      const [now, then] = [verdict(roles), verdict(with_draft)];
+      const [now, then] = [verdict(holder!), verdict(with_draft)];
       if (now !== then) {
         differences.push({
           seq: call.seq,
@@ -794,7 +804,8 @@ export function adminApi(gateway: Gateway, clientAddress: (c: Context) => string
       }),
     );
     const masker = new Masker(directory.maskingRules() as MaskingRule[], input.cluster, input.topic, value =>
-      keys.hmac('masking', value),
+      // Not the hashes of real records, or a sample would be a way to find a person in them.
+      keys.hmac('masking', `preview\n${value}`),
     );
     return c.json(
       masker.mask({

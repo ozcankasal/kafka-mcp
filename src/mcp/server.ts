@@ -15,6 +15,7 @@ import {
 } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { digest } from '../core/canonical.ts';
+import { TOOLSET_USE, type Toolset } from '../core/directory.ts';
 import { type Caller, coversScope, inputSchema, type Reply, requiredScope } from '../core/pipeline.ts';
 import { newId } from '../core/secrets.ts';
 import type { Gateway } from '../gateway.ts';
@@ -27,7 +28,7 @@ export const INSTRUCTIONS = `This gateway gives you Apache Kafka within the perm
 
 Work in this order: list, describe, dry_run, apply. Tools accept a cluster id when more than one cluster exists (kafka_list_clusters).
 - Every change accepts dry_run: true, which returns the exact plan without changing anything. Use it first for anything you would not want to undo.
-- status "approval_required" means nothing has happened. Tell your user, give them change_request.url, and repeat the identical call once it is approved. Do not retry in a loop and do not look for another way to get the same effect.
+- status "approval_required" means nothing has happened. Tell your user who can approve it (can_be_approved_by), give them change_request.url, and repeat the identical call once it is approved. "confirmation_required" is the same, but your user can agree without anybody else. Do not retry in a loop and do not look for another way to get the same effect.
 - status "verified" means the gateway read the result back. "accepted_pending" means Kafka is still working on it.
 - An error has a code, retryable, and often next with the call that helps. outcome_unknown means the change may have happened: read the current state first.
 - After "denied", kafka_access_explain tells you which permission is missing and who can grant it.
@@ -65,7 +66,7 @@ export class McpFactory {
     const server = new McpServer(
       { name: 'kafka-mcp', title: 'Kafka MCP', version: VERSION },
       {
-        instructions: INSTRUCTIONS,
+        instructions: [INSTRUCTIONS, this.#notListed(caller)].filter(Boolean).join('\n'),
         capabilities: { tools: { listChanged: true }, resources: {}, prompts: {}, completions: {} },
         requestState: { verify: this.#codec.verify },
         cacheHints: { 'tools/list': { ttlMs: 60_000, cacheScope: 'private' } },
@@ -131,6 +132,17 @@ export class McpFactory {
     return server;
   }
 
+  /** A model cannot ask for tools it never heard of, so it is told what else there is. */
+  #notListed(caller: Caller): string {
+    const { pipeline } = this.#gateway;
+    const others = [...pipeline.operations.values()].filter(
+      op => pipeline.usable(caller, op) && !pipeline.offers(caller, op),
+    );
+    if (others.length === 0) return '';
+    const names = [...new Set(others.map(op => op.toolset))].map(t => `${t} (${TOOLSET_USE[t as Toolset]})`);
+    return `- ${others.length} more tools are allowed but not listed, to keep the list short: ${names.join(', ')}. When a task needs them, tell your user: they appear after adding ?toolsets=all or, for example, ?toolsets=${others[0]!.toolset} to the address of this server, or when they are switched on in the console under People and agents.`;
+  }
+
   async #call(
     op: Operation,
     caller: Caller,
@@ -173,7 +185,12 @@ export class McpFactory {
       canConfirm: canElicit(ctx, era),
       confirmed,
     });
-    if (reply.ok && reply.kind === 'write' && reply.data.status === 'confirmation_required') {
+    if (
+      reply.ok &&
+      reply.kind === 'write' &&
+      reply.data.status === 'confirmation_required' &&
+      !reply.data.change_request
+    ) {
       const { plan, summary } = reply.data;
       const lines = [
         summary,
