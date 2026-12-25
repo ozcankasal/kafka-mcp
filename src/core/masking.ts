@@ -71,8 +71,10 @@ export function decode(bytes: Buffer | null): Decoded {
   return { format: 'text', data: text };
 }
 
+// Records come from strangers, so every repetition here has an upper bound. Without one, a long
+// run of letters keeps the whole gateway busy. The bounds of email are those of the standard.
 const PATTERNS: Record<Detector, RegExp> = {
-  email: /[\p{L}\p{N}._%+'-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu,
+  email: /[\p{L}\p{N}._%+'-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,10}/gu,
   card: /(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])/g,
   iban: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/gi,
   phone: /(?<![\w.])(?:\+|00)\d(?:[ ().-]{0,2}\d){7,14}(?!\w)/g,
@@ -142,7 +144,7 @@ export class Masker {
 
   mask(record: RawRecord): MaskedRecord {
     const seen = new Seen();
-    const value = this.#part(record.value, seen, true);
+    const value = this.#guarded(record.value, seen);
     const key = this.#part(record.key, seen, false);
     const headers = Object.fromEntries(
       record.headers.map(([name, content]) => {
@@ -160,6 +162,22 @@ export class Masker {
       headers: seen.scrub(headers) as Record<string, string>,
       masked_by: [...seen.rules],
     };
+  }
+
+  /** Withholds values that would take too much time or memory to check. */
+  #guarded(bytes: Buffer | null, seen: Seen): MaskedPart {
+    if (!this.active || bytes === null) return this.#part(bytes, seen, true);
+    const withheld = (reason: string): MaskedPart => ({ format: 'withheld', bytes: bytes.length, reason });
+    if (bytes.length > MAX_CHECKED) return withheld('This value is too large to check for personal data.');
+    try {
+      const part = this.#part(bytes, seen, true);
+      return seen.tooMany
+        ? withheld('This value holds too much personal data to mask it piece by piece.')
+        : part;
+    } catch (error) {
+      if (error instanceof RangeError) return withheld('This value is nested too deeply to check it.');
+      throw error;
+    }
   }
 
   #undecodable(bytes: number): string {
@@ -284,6 +302,9 @@ export class Masker {
   }
 }
 
+const MAX_CHECKED = 4 * 1_048_576;
+const MAX_DISTINCT = 500;
+
 /** What has been masked in a record so far, to remove copies of it elsewhere in the same record. */
 class Seen {
   readonly rules = new Set<string>();
@@ -293,7 +314,11 @@ class Seen {
     this.rules.add(rule.name);
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     // Very short values, such as "1" or "true", would hit unrelated content.
-    if (text.length >= 5) this.#values.add(text);
+    if (text.length >= 5 && this.#values.size <= MAX_DISTINCT) this.#values.add(text);
+  }
+
+  get tooMany(): boolean {
+    return this.#values.size > MAX_DISTINCT;
   }
 
   scrubPart(part: MaskedPart): MaskedPart {
