@@ -16,6 +16,14 @@ x-broker: &broker
     pki:
       condition: service_completed_successfully
 
+# New broker containers may swap addresses. TLS then refuses the wrong name, which Java clients take as final.
+# So they start again together with the brokers.
+x-java-client: &java-client
+  seed: { condition: service_completed_successfully }
+  kafka-1: { condition: service_healthy, restart: true }
+  kafka-2: { condition: service_healthy, restart: true }
+  kafka-3: { condition: service_healthy, restart: true }
+
 x-broker-env: &broker-env
   CLUSTER_ID: ${KAFKA_CLUSTER_ID:-kM5tq0bWRmGzVb1lQd9sXw}
   INITIAL_CONTROLLERS: 1@kafka-1:9093:Jw3mN8cQTkq2vX0aLr7pYg,2@kafka-2:9093:b7VhE1dSQ5y9uKcZt4WnMA,3@kafka-3:9093:Rz6oP2fHTbW8xGjIe0LsDQ
@@ -142,8 +150,7 @@ services:
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: connect } }
     # Connect creates its own topics, for which it needs the ACLs of the seed step.
-    depends_on:
-      seed: { condition: service_completed_successfully }
+    depends_on: *java-client
 
   # Optional: docker compose --profile streams up
   word-count:
@@ -158,8 +165,7 @@ services:
       KAFKA_HEAP_OPTS: -Xms96m -Xmx192m
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: word-count } }
-    depends_on:
-      seed: { condition: service_completed_successfully }
+    depends_on: *java-client
 
   # Optional: docker compose --profile schemas up
   schema-registry:
@@ -200,8 +206,7 @@ services:
     ports: ["127.0.0.1:18081:8081"]
     volumes:
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: schema-registry } }
-    depends_on:
-      seed: { condition: service_completed_successfully }
+    depends_on: *java-client
 
 volumes:
   pki:
