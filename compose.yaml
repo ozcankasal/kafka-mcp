@@ -1,0 +1,91 @@
+name: kafka-mcp
+
+x-kafka-image: &kafka-image
+  image: kafka-mcp/kafka:dev
+  build: deploy/kafka
+  pull_policy: build
+
+x-broker: &broker
+  <<: *kafka-image
+  command: /opt/dev/start-broker.sh
+  restart: unless-stopped
+  stop_grace_period: 30s
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  depends_on:
+    pki:
+      condition: service_completed_successfully
+
+x-broker-env: &broker-env
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID:-kM5tq0bWRmGzVb1lQd9sXw}
+  INITIAL_CONTROLLERS: 1@kafka-1:9093:Jw3mN8cQTkq2vX0aLr7pYg,2@kafka-2:9093:b7VhE1dSQ5y9uKcZt4WnMA,3@kafka-3:9093:Rz6oP2fHTbW8xGjIe0LsDQ
+  # Development value. Set your own when the cluster is reachable by others.
+  DELEGATION_TOKEN_SECRET: ${KAFKA_DELEGATION_TOKEN_SECRET:-development-only-delegation-secret}
+  KAFKA_HEAP_OPTS: -Xms384m -Xmx384m
+  KAFKA_JVM_PERFORMANCE_OPTS: -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:MaxMetaspaceSize=192m
+
+services:
+  pki:
+    <<: *kafka-image
+    command: /opt/dev/generate-pki.sh
+    network_mode: none
+    volumes: ["pki:/pki"]
+
+  kafka-1:
+    <<: *broker
+    hostname: kafka-1
+    environment: { <<: *broker-env, NODE_ID: 1 }
+    ports: ["127.0.0.1:19091:19091", "127.0.0.1:19191:19191"]
+    volumes:
+      - kafka-1:/var/lib/kafka/data
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-1 } }
+    healthcheck: &broker-health
+      test: ["CMD", "/opt/dev/healthcheck.sh", "9092"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  kafka-2:
+    <<: *broker
+    hostname: kafka-2
+    environment: { <<: *broker-env, NODE_ID: 2 }
+    ports: ["127.0.0.1:19092:19092", "127.0.0.1:19192:19192"]
+    volumes:
+      - kafka-2:/var/lib/kafka/data
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-2 } }
+    healthcheck: *broker-health
+
+  kafka-3:
+    <<: *broker
+    hostname: kafka-3
+    environment: { <<: *broker-env, NODE_ID: 3 }
+    ports: ["127.0.0.1:19093:19093", "127.0.0.1:19193:19193"]
+    volumes:
+      - kafka-3:/var/lib/kafka/data
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: kafka-3 } }
+    healthcheck: *broker-health
+
+  connect:
+    <<: *kafka-image
+    command: /opt/dev/start-connect.sh
+    hostname: connect
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      KAFKA_HEAP_OPTS: -Xms192m -Xmx320m
+    ports: ["127.0.0.1:18083:8083"]
+    volumes:
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: connect } }
+    # Connect creates its own topics, for which it needs the ACLs of the seed step.
+    depends_on:
+      kafka-1: { condition: service_healthy }
+      kafka-2: { condition: service_healthy }
+      kafka-3: { condition: service_healthy }
+
+volumes:
+  pki:
+  kafka-1:
+  kafka-2:
+  kafka-3:
