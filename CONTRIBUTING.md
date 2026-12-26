@@ -7,6 +7,8 @@ Thank you for looking at this. Bug reports with the exact call and answer, corre
 You need Node 24.6 or later, and Docker with Compose 2.26 or later.
 
 ```bash
+git clone https://github.com/ozcankasal/kafka-mcp.git
+cd kafka-mcp
 npm install
 npm run check && npm test          # types, lint and unit tests, no Kafka needed
 

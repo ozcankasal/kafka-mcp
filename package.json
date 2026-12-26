@@ -17,6 +17,12 @@
   ],
   "author": "Özcan Kasal <ozcankasal@gmail.com>",
   "license": "MIT",
+  "homepage": "https://github.com/ozcankasal/kafka-mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ozcankasal/kafka-mcp.git"
+  },
+  "bugs": "https://github.com/ozcankasal/kafka-mcp/issues",
   "private": true,
   "type": "module",
   "engines": {

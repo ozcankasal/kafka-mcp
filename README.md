@@ -34,9 +34,11 @@
 
 **You need** Docker with Compose 2.26 or later, and about 3 GB of memory for it.
 
-**1. Start everything.** In a clone of this repository:
+**1. Start everything.**
 
 ```bash
+git clone https://github.com/ozcankasal/kafka-mcp.git
+cd kafka-mcp
 docker compose up -d --wait
 ```
 

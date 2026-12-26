@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Please do not open a public issue for it. Use **Report a vulnerability** on the Security tab of this repository. If you do not see it, open an issue that only asks for a private contact.
+Please do not open a public issue for it. Use [**Report a vulnerability**](https://github.com/ozcankasal/kafka-mcp/security/advisories/new) on the Security tab of this repository. If you do not see it, open an issue that only asks for a private contact.
 
 Say what you did, what happened, and which version you used. One person maintains this project, so an answer can take a few days. When the problem is fixed, the release notes name you, unless you prefer otherwise.
 
