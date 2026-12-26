@@ -48,5 +48,5 @@ jobs:
       - if: failure()
         run: docker compose logs --tail 200
       - if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with: { name: browser-traces, path: test-results, if-no-files-found: ignore }
