@@ -221,24 +221,36 @@ describe('topic life cycle', () => {
     );
   });
 
+  /** When record 100 of a partition was written. A time from the data works however old the data is. */
+  const halfway = async () => {
+    const { records } = await gateway.ok(admin, 'kafka_read_records', {
+      topic: 'orders.created',
+      partitions: [0],
+      from: '100',
+      limit: 1,
+    });
+    return Date.parse(records[0].time);
+  };
+
   it('counts what a shorter retention deletes, and names who has not read it', async () => {
-    const plan = async (topic: string, hours: number) =>
+    const plan = async (topic: string, ms: number) =>
       (
         await gateway.ok(admin, 'kafka_alter_topic_configs', {
           topic,
-          set: { 'retention.ms': String(hours * 3_600_000) },
+          set: { 'retention.ms': String(ms) },
           dry_run: true,
         })
       ).plan;
-    const day = await plan('orders.created', 24);
-    const [, old] = /^About ([\d,]+) records of 1,200/.exec(day.losses[0])!;
+    const cut = await halfway();
+    const half = await plan('orders.created', Date.now() - cut);
+    const [, old] = /^About ([\d,]+) records of 1,200/.exec(half.losses[0])!;
     const { partitions } = await gateway.ok(admin, 'kafka_get_offsets', {
       topic: 'orders.created',
-      at: new Date(Date.now() - 24 * 3_600_000).toISOString(),
+      at: new Date(cut).toISOString(),
     });
     const kept = partitions.reduce((n: number, p: { offset: number }) => n + p.offset, 0);
     expect(Math.abs(Number(old!.replace(',', '')) - kept)).toBeLessThan(5);
-    const hour = await plan('orders.created', 1);
+    const hour = await plan('orders.created', 3_600_000);
     expect(hour.warnings.join(' ')).toMatch(/billing-service has not read \d+ records of them yet/);
   });
 
@@ -246,9 +258,9 @@ describe('topic life cycle', () => {
     const at = async (input: object) =>
       (await gateway.ok(admin, 'kafka_get_offsets', { topic: 'orders.created', ...input })).partitions;
     const latest = await at({ at: 'latest' });
-    const middle = await at({ at: new Date(Date.now() - 20 * 3_600_000).toISOString() });
-    expect(middle[0].offset).toBeGreaterThan(0);
-    expect(middle[0].offset).toBeLessThan(latest[0].offset);
+    const middle = await at({ at: new Date(await halfway()).toISOString() });
+    expect(middle[0].offset).toBe(100);
+    expect(latest[0].offset).toBeGreaterThan(100);
     expect((await at({ at: 'earliest' }))[0].offset).toBe(0);
     expect((await at({ at: 'max_timestamp' }))[0].time).toMatch(/^20/);
     expect((await at({ at: 'earliest_local' }))[0].offset).toBe(0);

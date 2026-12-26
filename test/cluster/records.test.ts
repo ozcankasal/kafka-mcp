@@ -120,9 +120,12 @@ describe('reading', () => {
   });
 
   it('starts at a time or an offset', async () => {
-    const since = new Date(Date.now() - 3_600_000 * 10).toISOString();
-    const { records } = await read(admin, { topic: 'orders.created', from: since, limit: 3 });
-    expect(records[0].time >= since).toBe(true);
+    // Asks the data for a time, because the cluster may have been up for days.
+    const newest = await read(admin, { topic: 'orders.created', limit: 200 });
+    const times: string[] = newest.records.map((r: { time: string }) => r.time).sort();
+    const since = times[100]!;
+    const { records } = await read(admin, { topic: 'orders.created', from: since, limit: 500 });
+    expect(records.map((r: { time: string }) => r.time).sort()).toEqual(times.filter(t => t >= since));
     const exact = await read(admin, { topic: 'orders.created', from: '7', partitions: [2], limit: 1 });
     expect(exact.records[0]).toMatchObject({ partition: 2, offset: 7 });
   });

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for looking at this. Bug reports with the exact call and answer, corrections of the docs, and small pull requests are the quickest to get in. For something large, open an issue first, so that nobody works for nothing.
+Thank you for looking at this. Bug reports with the exact call and answer, corrections of the docs, and small pull requests are the quickest to get in. For something large, open an issue first, so that nobody works for nothing. Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
@@ -30,6 +30,8 @@ npm run test:cluster
 
 The first four can run at the same time. Tests make their own topics, named `test.…`, and remove them.
 
+Kafka deletes the sample records after seven days. When a development cluster has been up for that long, start anew with `docker compose down -v`.
+
 ## Add an operation
 
 1. Write it in the file of its toolset in `src/ops`, next to one that is similar. The type tells you what is missing. [How an operation is built](docs/architecture.md#an-operation).
@@ -50,5 +52,6 @@ Ask yourself for every change:
 - `npm run check` decides about format. Comments say why, not what.
 - Texts for people and models are short sentences in plain words. Say what happened, and what to do next.
 - A commit does one thing. Its message starts with a verb: "Show the lag of share groups".
+- A change that users notice gets a line in [CHANGELOG.md](CHANGELOG.md), under "Unreleased".
 
 By contributing you agree that your work is published under the [MIT license](LICENSE).

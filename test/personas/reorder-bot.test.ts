@@ -63,6 +63,22 @@ describe('reorder-bot, an agent', () => {
     expect(JSON.stringify(configs ?? {})).not.toContain('3600000');
   });
 
+  it('loses a right with its very next call when Deniz loses it, and never outgrows Deniz', async () => {
+    const plan = { ...change, dry_run: true };
+    const { bot: agent, deniz } = s.cast.id;
+    expect((await bot('kafka_alter_topic_configs', plan)).status).toBe('dry_run');
+    // Deniz still sees everything, but may not change settings any more.
+    s.directory.updatePrincipal(deniz, { roles: ['viewer'] });
+    expect(await bot.refused('kafka_alter_topic_configs', plan)).toMatchObject({ code: 'denied' });
+    // A mighty role of its own does not help the agent either.
+    s.directory.updatePrincipal(agent, { roles: ['platform-admin'] });
+    expect(await bot.refused('kafka_alter_topic_configs', plan)).toMatchObject({ code: 'denied' });
+    expect(await bot.refused('kafka_read_records', { topic })).toMatchObject({ code: 'denied' });
+    s.directory.updatePrincipal(agent, { roles: ['reorder-agent'] });
+    s.directory.updatePrincipal(deniz, { roles: ['on-call'] });
+    expect((await bot('kafka_alter_topic_configs', plan)).status).toBe('dry_run');
+  });
+
   it('gains nothing from the emergency access of Deniz, and cannot widen its own', async () => {
     const session = await s.console('deniz');
     await session.request('POST', '/emergency', { reason: 'The billing backlog grows.' });

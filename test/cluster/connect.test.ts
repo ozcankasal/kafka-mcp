@@ -22,6 +22,15 @@ afterAll(async () => {
   await gateway.close();
 });
 
+/** Connect refuses while its workers still take over a change, and says so. A client tries again, as here. */
+const control = (input: object) =>
+  eventually(async () => {
+    const reply = await gateway.pipeline.execute(admin, 'kafka_control_connector', { connector, ...input });
+    if (reply.ok) return reply.data as { status: string; summary: string };
+    if (reply.error.code === 'conflict' && reply.error.retryable) return undefined;
+    throw new Error(JSON.stringify(reply.error));
+  });
+
 describe('Kafka Connect', () => {
   it('describes the workers, plugins and plugin settings', async () => {
     const cluster = await gateway.ok(admin, 'kafka_describe_connect', { loggers: true });
@@ -80,7 +89,7 @@ describe('Kafka Connect', () => {
       ['resume', 'RUNNING'],
       ['restart', 'RUNNING'],
     ]) {
-      const reply = await gateway.ok(admin, 'kafka_control_connector', { connector, command });
+      const reply = await control({ command });
       expect(reply, command).toMatchObject({ status: 'verified' });
       expect(reply.summary).toContain(state);
     }
@@ -92,12 +101,8 @@ describe('Kafka Connect', () => {
       });
       return reply.ok;
     });
-    expect(
-      (await gateway.ok(admin, 'kafka_control_connector', { connector, command: 'restart_failed' })).status,
-    ).toBe('verified');
-    expect(
-      (await gateway.ok(admin, 'kafka_control_connector', { connector, command: 'reset_topics' })).status,
-    ).toBe('verified');
+    expect((await control({ command: 'restart_failed' })).status).toBe('verified');
+    expect((await control({ command: 'reset_topics' })).status).toBe('verified');
   });
 
   it('replaces all settings', async () => {
@@ -115,7 +120,7 @@ describe('Kafka Connect', () => {
     ];
     const running = await gateway.refused(admin, 'kafka_alter_connector_offsets', { connector, offsets });
     expect(running.message).toContain('Stop it first');
-    await gateway.ok(admin, 'kafka_control_connector', { connector, command: 'stop' });
+    await control({ command: 'stop' });
     expect(
       (await gateway.approved(admin, 'kafka_alter_connector_offsets', { connector, offsets })).status,
     ).toBe('verified');
