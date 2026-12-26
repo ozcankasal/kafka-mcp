@@ -39,7 +39,7 @@
     "start": "node dist/main.js serve",
     "dev": "node --watch src/main.ts serve --config deploy/dev/kafka-mcp.yaml",
     "demo": "npm run build -w console && node test/support/demo.ts --traffic",
-    "dev:pki": "docker compose cp pki:/pki/. .local/pki",
+    "dev:pki": "mkdir -p .local && docker compose cp pki:/pki/. .local/pki",
     "check": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p console/tsconfig.json && biome check .",
     "test": "vitest run --project unit",
     "test:cluster": "vitest run --project cluster",
