@@ -1,0 +1,52 @@
+name: Bug report
+description: Something does not work as the documentation says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thank you for the report. Is it a security problem? Then please do not post it here, and use
+        **Report a vulnerability** on the Security tab instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: call
+    attributes:
+      label: The call and its answer
+      description: >-
+        The operation with its arguments, and the answer or error with its request_id.
+        Remove names, addresses, tokens and personal data first.
+      render: json
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can somebody else see it?
+      placeholder: |
+        1. docker compose up -d --wait
+        2. …
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit of Kafka MCP
+    validations: { required: true }
+  - type: input
+    id: kafka
+    attributes:
+      label: Kafka
+      description: Version, and who runs it. For example "4.4, development cluster of this repository".
+    validations: { required: true }
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: For example Claude Code, Cursor, or the console.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log of the gateway
+      description: The lines with the same request_id. Look through them before you paste them.
+      render: text
