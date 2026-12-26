@@ -7,6 +7,7 @@
 
 <br><br>
 
+[![CI](https://github.com/ozcankasal/kafka-mcp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ozcankasal/kafka-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e40bf)](LICENSE)
 [![Apache Kafka 4.4](https://img.shields.io/badge/Apache%20Kafka-4.4-17201a)](docs/reference/kafka-coverage.md)
 [![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-17201a)](docs/architecture.md#mcp)
