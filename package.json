@@ -41,6 +41,7 @@
     "test:coverage": "vitest run --project coverage",
     "test:personas": "vitest run --project personas",
     "docs": "RECORD_ANSWERS=1 vitest run --project cluster test/cluster/examples.test.ts && node tools/write-reference.ts",
+    "docs:brand": "node tools/brand.ts",
     "docs:pictures": "npm run build -w console && node tools/pictures.ts",
     "test:e2e": "npm run build -w console && playwright test"
   },
