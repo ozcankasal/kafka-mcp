@@ -1,5 +1,7 @@
 # Configuration
 
+**On this page:** [Clusters](#clusters) · [Kafka principals](#kafka-principals) · [Server](#server) · [OAuth](#sign-in-with-oauth) · [Limits](#limits) · [Assistant](#assistant) · [Production](#run-it-in-production)
+
 One YAML file describes the gateway and its clusters. Start with the smallest one that works:
 
 ```yaml
@@ -199,11 +201,32 @@ docker run -d --name kafka-mcp \
 
 The image reads `/etc/kafka-mcp/kafka-mcp.yaml`. For the container, set `server.host: 0.0.0.0` and `server.data_dir: /data`, and either `server.tls` or, behind a proxy, `server.allow_insecure_http: true`. It runs as the user `node` (1000), who must be able to read the files.
 
-Before others rely on it:
+### Behind a proxy
+
+A proxy that gets its own certificate is the shortest way to HTTPS. With [Caddy](https://caddyserver.com), this is the whole `Caddyfile`:
+
+```
+kafka-mcp.example.com {
+  reverse_proxy 127.0.0.1:8700
+}
+```
+
+And in `kafka-mcp.yaml`, for a gateway in a container:
+
+```yaml
+server:
+  host: 0.0.0.0
+  public_url: https://kafka-mcp.example.com
+  allow_insecure_http: true     # the proxy terminates TLS
+  data_dir: /data
+```
+
+Publish the port of the gateway on `127.0.0.1` only, as above, so that nobody gets around the proxy. Another proxy has to pass on the `Host` header, because the gateway refuses other names than `public_url`, and must not buffer: answers of `/mcp` and the live view of the console are event streams.
+
+### Before others rely on it
 
 - **Keep the secret apart from the data.** Set `secret_file` to a file outside `data_dir`, and do not put both into the same backup. Whoever has both can rewrite the audit log without a trace. [Why](security-model.md#the-audit-log).
 - **Collect the log.** The gateway writes JSON lines to standard error, with the newest hash of the audit log in them. Together with a log server that nobody can edit, a shortened or replaced audit log is noticed.
 - **Run one instance.** State is in SQLite, and two gateways on one database are not supported.
 - **Back up** `data_dir` while the gateway is stopped, or with `sqlite3 <file> ".backup <copy>"`.
-- **Let a proxy keep streams open.** Answers of `/mcp` and the live view of the console are event streams. Switch off buffering for them.
 - `GET /healthz` answers 200 while the gateway runs. It does not check Kafka, so an outage of Kafka does not restart the gateway that you need to look at it.

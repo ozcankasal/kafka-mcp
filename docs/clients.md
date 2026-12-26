@@ -1,10 +1,12 @@
 # Connect a client
 
-Every MCP client uses the same address, `http://localhost:8700/mcp`, and a token. The page **Connect a client** in the console creates the token and fills it into the text for your client, so you rarely need this page.
+Every MCP client needs two things: the address of the gateway, which is `http://localhost:8700/mcp` on your own machine, and a token. The page **Connect a client** in the console creates the token and fills it into the text for your client.
+
+**On this page:** [Claude Code](#claude-code) · [VS Code](#vs-code) · [Cursor](#cursor) · [Claude Desktop](#claude-desktop-and-others-that-can-only-start-programs) · [A remote assistant](#a-remote-assistant) · [Your own agent](#your-own-agent) · [More tools, or fewer](#more-tools-or-fewer) · [Changes that need a person](#when-a-change-needs-a-person) · [OAuth](#oauth-instead-of-tokens) · [Troubleshooting](#troubleshooting)
 
 A token belongs to a person or an agent. What the client may do follows from their roles, at every call: change a role or revoke the token, and the next call already knows.
 
-**Give an agent its own identity.** For something that runs without you, add an agent on the page **People & agents**. It gets its own role, its own line in the audit log, and can never do more than you.
+**Give an agent its own identity.** For something that runs without you, add an agent on the page **People and agents**. It gets its own role, its own line in the audit log, and can never do more than you.
 
 ## Claude Code
 
@@ -73,6 +75,38 @@ Then add it to `claude_desktop_config.json`, with the path of your clone:
 
 It needs Node 24.6 or later. The bridge has no access to Kafka by itself. It only passes messages on.
 
+## A remote assistant
+
+This is for an assistant that runs somewhere else, such as a service of your company or a bot in a chat, and uses Kafka MCP as one of its tools.
+
+```mermaid
+flowchart LR
+  user(["Users"]) --> assistant["Your assistant"]
+  assistant <--> model["Its language model"]
+  assistant -- "HTTPS + token" --> proxy["Reverse proxy<br/>TLS"]
+  subgraph near ["Close to Kafka"]
+    proxy --> gateway["Kafka MCP"]
+    gateway -- "mTLS or SASL" --> kafka[("Kafka")]
+  end
+```
+
+The assistant brings the language model. The gateway needs none.
+
+1. **Run the gateway where it can reach Kafka and the assistant can reach it,** over HTTPS. Set `public_url` to the address that the assistant uses. [Production notes, with an example for a proxy](configuration.md#run-it-in-production).
+2. **Add an agent** on the page **People and agents**, and choose the person who answers for it. Start with the role `viewer`, which sees topics, groups and health but no records.
+3. **Create a token** for the agent on the page **Connect a client**.
+4. **Give the assistant** the address, `https://kafka-mcp.example.com/mcp`, and the token, as the header `Authorization: Bearer <token>`.
+
+Three decisions to make before others use it:
+
+| Question | Answer |
+| :-- | :-- |
+| **Who is asking?** | With one token, everybody who talks to the assistant has the rights of that one agent, and the audit log shows only the agent. For rights per person, let people sign in with [OAuth](#oauth-instead-of-tokens), so that each call carries the token of its user. |
+| **Who approves?** | A risky change answers with a link. Your assistant should show it, and send the same call again after the approval. [How that works](#when-a-change-needs-a-person). |
+| **Where does the data go?** | The answers of the tools go to the model provider of the assistant. Look at the [protection rules](security-model.md#personal-data) before you allow `records.read`. |
+
+When a model provider calls MCP servers from its own network, the gateway has to be reachable from there, not only from yours.
+
 ## Your own agent
 
 With the [TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk):
@@ -117,7 +151,7 @@ With `confirmation_required`, your own yes is enough. Clients that support elici
 
 When the gateway [knows your identity provider](configuration.md#sign-in-with-oauth), clients that support OAuth need only the address. They find the provider by themselves and send you there to sign in.
 
-## It does not work
+## Troubleshooting
 
 | What you see | What it means |
 | :-- | :-- |

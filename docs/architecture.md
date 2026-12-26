@@ -4,7 +4,7 @@ One Node process, one SQLite file, no other service. The console is a static Rea
 
 ```mermaid
 flowchart TB
-  subgraph outer ["Doors"]
+  subgraph outer ["Entry points"]
     mcp["src/mcp<br/>MCP over HTTP, stdio bridge"]
     admin["src/admin<br/>API of the console"]
     llm["src/llm<br/>assistant"]
@@ -54,14 +54,14 @@ The MCP tool, the form in the console, the permission check, the audit entry, th
 
 ## A call, step by step
 
-1. **Who?** The token becomes a caller with the roles they have at this moment.
+1. **Identity.** The token becomes a caller with the roles they have at this moment.
 2. **Limits.** Rate and number of calls at the same time.
-3. **Arguments** are checked against the schema. Unknown ones are refused.
-4. **Allowed?** The operation names the permissions it needs. For an agent, its own roles and those of its person have to agree.
-5. **Read:** run it as `reader`, leave out what the caller may not see, mask, answer.
-6. **Change:** make the plan from the live cluster. It needs approval if the role says so, if the operation is `risky`, or if the plan names `losses`. In that case store the request with a hash of the arguments and of what the plan depends on (`binds`), and answer with a link.
-7. **When the same call comes again after approval,** the plan is made once more. If `binds` still match, the approval is consumed, the intent is logged, `apply` runs as `operator` or `admin`, and the result is read back from Kafka.
-8. **Log.**
+3. **Arguments.** They are checked against the schema. Unknown ones are refused.
+4. **Permission.** The operation names the permissions it needs. For an agent, its own roles and those of its person have to agree.
+5. **Read.** Run it as `reader`, leave out what the caller may not see, mask, answer.
+6. **Change.** Make the plan from the live cluster. It needs approval if the role says so, if the operation is `risky`, or if the plan names `losses`. In that case store the request with a hash of the arguments and of what the plan depends on (`binds`), and answer with a link.
+7. **Run.** When the same call comes again after approval, the plan is made once more. If `binds` still match, the approval is consumed, the intent is logged, `apply` runs as `operator` or `admin`, and the result is read back from Kafka.
+8. **Log.** One entry says who asked, which rule decided, and how it ended. For a change, an entry is written before it runs, too.
 
 ## Talking to Kafka
 

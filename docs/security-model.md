@@ -2,6 +2,10 @@
 
 An agent that works with Kafka reads text that strangers wrote, and acts with the rights of somebody who trusts it. This page says what the gateway does about that, and where it stops.
 
+**On this page:** [Trust](#who-is-trusted-with-what) · [One path](#every-call-takes-one-path) · [Approvals](#approvals) · [Personal data](#personal-data) · [Audit log](#the-audit-log) · [Secrets](#secrets) · [Network](#the-network) · [What is no protection](#things-that-look-like-protection-but-are-not) · [Limits](#what-it-does-not-protect-from)
+
+Found a hole? Please [report it in private](../SECURITY.md).
+
 ## Who is trusted with what
 
 | | Trusted | Not trusted |

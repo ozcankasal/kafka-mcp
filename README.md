@@ -1,43 +1,62 @@
-# Kafka MCP
+<div align="center">
 
-**Let AI agents work with Apache Kafka, without handing them the keys.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <img alt="Kafka MCP. Let AI agents work with Apache Kafka, without handing them the keys." src="docs/images/banner-light.png">
+</picture>
+
+<br><br>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-1e40bf)](LICENSE)
-![Apache Kafka 4.4](https://img.shields.io/badge/Apache%20Kafka-4.4-17201a)
-![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-17201a)
-![Node 24.6 or later](https://img.shields.io/badge/node-%E2%89%A5%2024.6-17201a)
+[![Apache Kafka 4.4](https://img.shields.io/badge/Apache%20Kafka-4.4-17201a)](docs/reference/kafka-coverage.md)
+[![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-17201a)](docs/architecture.md#mcp)
+[![61 operations](https://img.shields.io/badge/operations-61-17201a)](docs/reference/README.md)
+[![Node 24.6 or later](https://img.shields.io/badge/node-%E2%89%A5%2024.6-17201a)](CONTRIBUTING.md#set-up)
 
-A self-hosted [MCP](https://modelcontextprotocol.io) gateway with an admin console. Claude, Cursor, VS Code or your own agent gets 61 Kafka operations. You decide which of them, on which topics, and which ones have to wait until a person says yes.
+[Quick start](#quick-start) · [Usage reference](docs/reference/README.md) · [Connect a client](docs/clients.md) · [Security model](docs/security-model.md) · [Documentation](#documentation)
+
+</div>
+
+**Kafka MCP** is a self-hosted [Model Context Protocol](https://modelcontextprotocol.io) gateway for Apache Kafka, with an admin console. It gives Claude, Cursor, VS Code or your own assistant 61 Kafka operations. You decide who may use which of them, on which topics, and which changes wait for a second person.
 
 ![Deniz asks the assistant to keep a topic for three days. Aylin sees what would be lost and approves it. Then the change runs.](docs/images/approval.gif)
 
-- **Permissions per person and agent**, down to a single action on a single topic. An agent can never do more than the person who answers for it.
-- **Approvals that mean something.** The approver sees what changes, what is lost and what the agent did before. The approval holds for exactly that call, once, and lapses when the cluster has changed in the meantime.
-- **Personal data stays inside.** Emails, phone numbers, cards, bank accounts and the fields you choose are masked before a record leaves the gateway. What cannot be checked is held back.
-- **An audit log you can verify.** Every call, refusal and approval, linked in a hash chain.
-- **Nearly all of Kafka.** Topics, records, groups of all four types, partitions, transactions, ACLs, SCRAM, quotas, KRaft quorum, Connect and Schema Registry. [Every API is listed](docs/reference/kafka-coverage.md), and so is what was left out and why.
+## Highlights
 
-## Try it in three commands
+- **Granular permissions.** Rules per person and agent, down to one action on one topic. An agent can never do more than the person who answers for it.
+- **Approvals bound to facts.** The approver sees what changes, what is lost and what the agent did before. An approval covers exactly one call, once, and lapses when the cluster has changed.
+- **Data protection.** Emails, phone numbers, payment cards, bank accounts and the fields you name are masked before a record leaves the gateway.
+- **Verifiable audit log.** Every call, refusal and approval is recorded in a hash chain that the console can check.
+- **Broad Kafka coverage.** Topics, records, all four group types, partitions, transactions, ACLs, SCRAM, quotas, KRaft, Connect and Schema Registry. [Every Kafka API is listed](docs/reference/kafka-coverage.md), including what is left out and why.
+- **Secure by default.** Mutual TLS or SCRAM to Kafka, three separate Kafka identities, OAuth or tokens for clients, and nothing allowed until you allow it.
 
-You need Docker with Compose 2.26 or later, and about 3 GB of memory for it. In a clone of this repository:
+## Quick start
+
+**You need** Docker with Compose 2.26 or later, and about 3 GB of memory for it.
+
+**1. Start everything.** In a clone of this repository:
 
 ```bash
-docker compose up -d --wait                   # three brokers with TLS and ACLs, Connect, sample data, the gateway
-docker compose logs gateway | grep welcome    # your sign-in link for the console
-open http://localhost:8700                    # after you signed in once
+docker compose up -d --wait
 ```
 
-Nothing listens outside your own machine. `docker compose down -v` removes everything again.
+This starts three Kafka brokers with mutual TLS and ACLs, Kafka Connect, sample data and the gateway. Nothing listens outside your own machine.
 
-Then open **Connect a client** in the console, choose who the client acts for, and copy the snippet. For Claude Code it looks like this:
+**2. Sign in.** Print your one-time link, open it, and choose a password:
+
+```bash
+docker compose logs gateway | grep welcome
+```
+
+From then on, the console is at <http://localhost:8700>, and your name is `admin`.
+
+**3. Connect a client.** Open **Connect a client** in the console, create a token, and copy the text for your client. For Claude Code:
 
 ```bash
 claude mcp add --transport http kafka http://localhost:8700/mcp --header "Authorization: Bearer <token>"
 ```
 
-It lists the 25 most useful tools. Add `?toolsets=all` to the address for all 61.
-
-Now ask, in your own words:
+**4. Ask in your own words.**
 
 > Is anything wrong with Kafka?
 >
@@ -45,13 +64,25 @@ Now ask, in your own words:
 >
 > Show me the newest orders that were rejected.
 >
-> Keep orders.created for three days instead of a week.
->
 > What would happen if I deleted payments.settled?
 
-No client at hand? The console has an assistant. It works without a language model at first, with written answers around live data, and with [Claude, OpenAI, Ollama and others](docs/assistant.md) when you configure one.
+`docker compose down -v` removes everything again.
 
-## What it looks like
+## Where it fits
+
+```mermaid
+flowchart LR
+  user(["User"]) --> assistant["Your assistant<br/>or MCP client"]
+  assistant <--> model["Language model<br/>of your choice"]
+  assistant -- "MCP over HTTPS<br/>token or OAuth" --> gateway["<b>Kafka MCP</b><br/>permissions, approvals,<br/>masking, audit"]
+  gateway -- "mTLS or SASL" --> kafka[("Kafka, Connect,<br/>Schema Registry")]
+```
+
+The language model lives in your assistant. **The gateway needs no model and no API key of its own.** To run it for an assistant on another machine, see [Connect a remote assistant](docs/clients.md#a-remote-assistant).
+
+The console also has a small assistant for trying things out. It starts with written answers around live data, and works with [Claude, OpenAI, Ollama and others](docs/assistant.md) if you configure one.
+
+## The console
 
 <table>
 <tr>
@@ -75,12 +106,12 @@ No client at hand? The console has an assistant. It works without a language mod
 <td width="50%">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/audit-dark.png"><img alt="The audit log with calls, refusals and waiting requests" src="docs/images/audit-light.png"></picture>
 
-**Know who did what,** on whose behalf, by which rule, and prove that nobody changed the log.
+**Know who did what,** on whose behalf, by which rule, and check that the log was not changed.
 </td>
 </tr>
 </table>
 
-## What it can do
+## Operations
 
 | Area | Operations |
 | :-- | :-- |
@@ -95,11 +126,40 @@ No client at hand? The console has an assistant. It works without a language mod
 | [Kafka Connect](docs/reference/connect.md) | Create, change, pause, restart and delete connectors, reset their offsets, read their errors |
 | [Schema Registry](docs/reference/schemas.md) | Find, compare, check, register and delete Avro, JSON and Protobuf schemas |
 
-The [usage reference](docs/reference/README.md) has every operation with its arguments, the permission it needs, an example and a real answer. It is generated from the code, and the tests send the examples to a real cluster.
+The [usage reference](docs/reference/README.md) documents every operation: arguments, required permission, an example, and in nearly all cases a real answer. It is generated from the code, and the tests send its examples to a real cluster.
 
-Besides tools, clients get resources with completion (`kafka://{cluster}/topics/{topic}`) and prompts for common situations, such as a group that falls behind.
+A client starts with the 25 most useful tools, because every tool costs a model some of its attention. Add `?toolsets=all` to the address for all 61. Clients also get resources with completion (`kafka://{cluster}/topics/{topic}`) and prompts for common situations, such as a group that falls behind.
 
-## How a call travels
+## Permissions
+
+A role is a list of rules. This one belongs to an agent that watches orders:
+
+```json
+[
+  {
+    "effect": "allow",
+    "actions": ["topics.read", "records.read"],
+    "resources": ["topic:orders.*"],
+    "clusters": ["*"]
+  },
+  {
+    "effect": "allow",
+    "actions": ["topics.configs.alter"],
+    "resources": ["topic:orders.*"],
+    "clusters": ["*"],
+    "requires": "approval"
+  }
+]
+```
+
+- **Default deny.** Whatever no rule allows is refused. The refusal names the missing permission and who can grant it.
+- **Three levels.** `requires` is `none`, `confirm` (the person at the client agrees) or `approval` (somebody else does).
+- **Risky changes always need a second person,** whatever a role says: deleting data, moving offsets, changing ACLs. For a cluster that only you use, you can relax this to a confirmation.
+- **Emergency access** skips the approval for 30 minutes, with a reason, in view of everybody, and with a review afterwards. It never covers deleting topics or groups, nor ACLs and credentials.
+
+Roles are written in the console, in plain words, and compared with real past calls before you save. See [all permissions](docs/reference/permissions.md).
+
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -119,30 +179,12 @@ flowchart LR
   gateway --> audit[("Audit log")]
 ```
 
-There is one way to Kafka, for MCP clients, the console and the assistant alike. Reads use a Kafka principal that has no right to change anything, so even a fault in the gateway could not turn a read into a write. [More about the architecture](docs/architecture.md).
-
-## Permissions in a minute
-
-A role is a list of rules. This one belongs to an agent that watches orders:
-
-```json
-[
-  { "effect": "allow", "actions": ["topics.read", "records.read"], "resources": ["topic:orders.*"], "clusters": ["*"] },
-  { "effect": "allow", "actions": ["topics.configs.alter"], "resources": ["topic:orders.*"], "clusters": ["*"], "requires": "approval" }
-]
-```
-
-- Everything that is not allowed is refused, and the refusal says which permission is missing and who can grant it.
-- `requires` is `none`, `confirm` (the person at the client agrees) or `approval` (somebody else does).
-- Deleting data, moving offsets, changing ACLs and other risky changes need a second person whatever a role says. For a cluster of your own you can relax that to a confirmation.
-- In an emergency, whoever is on call can skip the approval for 30 minutes, with a reason, visibly, and with a review afterwards. Never for deleting.
-
-You write roles in the console, in plain words. [All permissions](docs/reference/permissions.md).
+MCP clients, the console and its assistant share one path to Kafka. Reads use a Kafka principal that has no right to change anything, so even a fault in the gateway cannot turn a read into a write. The gateway is one Node process with one SQLite file. Read more in [Architecture](docs/architecture.md) and the [decision records](docs/decisions/README.md).
 
 ## Use it with your own Kafka
 
-1. Create the Kafka principals `reader`, `operator` and `admin`, or only `reader` for a gateway that cannot change anything. [The rights they need](docs/configuration.md#kafka-principals).
-2. Describe the cluster in a file, with TLS client certificates, SCRAM or PLAIN:
+1. **Create the Kafka principals** `reader`, `operator` and `admin`. With `reader` alone, the gateway cannot change anything. [The rights they need](docs/configuration.md#kafka-principals).
+2. **Describe the cluster** in a file, with TLS client certificates, SCRAM or PLAIN:
 
    ```yaml
    server:
@@ -161,48 +203,84 @@ You write roles in the console, in plain words. [All permissions](docs/reference
            key_file: /etc/kafka-mcp/reader.key
    ```
 
-3. `docker build -t kafka-mcp .`, and run it with that file. [Configuration, OAuth and production notes](docs/configuration.md).
+3. **Build and run the image** with `docker build -t kafka-mcp .` and that file. [Production notes](docs/configuration.md#run-it-in-production), [OAuth](docs/configuration.md#sign-in-with-oauth).
 
-## How do we know that it works?
+## Quality
 
-By trying it on a real cluster, not on mocks:
+The tests use a real cluster instead of mocks.
 
-- The live tests run against three Kafka 4.4 brokers with mutual TLS and ACLs, Connect, a Schema Registry and a Streams application.
-- The coverage list is a test. It fails when a row says "yes" and no test ever made that protocol call, and when a new Kafka version brings an API that the list does not know.
-- One broker is stopped and comes back while groups are read and records are written. Every answer has to be complete, and every record has to be there exactly once.
-- Six characters use the gateway in the tests, each with things that must work and things that must not: a developer, somebody on call, an analyst, an administrator, an auditor, and an agent that obeys an instruction it finds inside a record.
-- The console is tested in a browser, in light and dark, on a wide screen and a phone, with accessibility checks on every page.
+- **Live cluster.** Three Kafka 4.4 brokers with mutual TLS and ACLs, Connect, a Schema Registry and a Streams application.
+- **Checked coverage.** The list of Kafka APIs is itself a test. It fails when it claims an API that no test called, or when a new Kafka version brings one that the list does not know.
+- **Failure.** Brokers stop and come back while groups are read and records are written. Answers have to stay complete, and every record has to be there exactly once.
+- **Personas.** A developer, somebody on call, an analyst, an administrator, an auditor, and an agent that obeys an instruction it finds inside a record. Each has things that must work and things that must not.
+- **Console.** Tested in a browser, light and dark, on wide screens and phones, with accessibility checks on every page.
 
-## Good to know
+## Status and limits
 
-- **It is new.** Version 0.1, tested with Kafka 4.4 only. Gateway and broker agree on the version of every message, so older brokers may work, but nobody has tried.
-- **One instance.** State lives in SQLite. There is no clustering of the gateway itself.
-- **Masking is a safety net,** not a guarantee. It finds what looks like personal data and the fields you name. Do not give an agent a topic that it must never see.
-- **Binary records are held back** when data protection is on, because nobody can check them. Avro and Protobuf records are not decoded yet.
+Version 0.1 is young. Know these limits before you rely on it:
 
-Something else may suit you better:
+- **Kafka 4.4 is the only tested version.** Gateway and broker agree on the version of every message, so older brokers may work, but nobody has tried.
+- **One instance.** State lives in SQLite, and the gateway itself cannot be clustered.
+- **Masking is a safety net,** not a guarantee. It finds what looks like personal data, and the fields you name. It does not recognize names or addresses by itself. Do not give an agent a topic that it must never see.
+- **Binary records are held back** while data protection is on, because they cannot be checked. Avro and Protobuf records are not decoded yet.
 
-- [mcp-confluent](https://github.com/confluentinc/mcp-confluent) when you live in Confluent Cloud and want Flink SQL and Tableflow too.
-- [Lenses](https://github.com/lensesio/lenses-mcp) or [Conduktor](https://github.com/conduktor/kafka-mcp) when you use their platforms already. Both connect assistants to them.
-- [Kafbat UI](https://github.com/kafbat/kafka-ui) when you want a web interface for people, without agents.
+## Alternatives
+
+| Project | Consider it when |
+| :-- | :-- |
+| [mcp-confluent](https://github.com/confluentinc/mcp-confluent) | You live in Confluent Cloud and want Flink SQL and Tableflow too. |
+| [Lenses](https://github.com/lensesio/lenses-mcp), [Conduktor](https://github.com/conduktor/kafka-mcp) | You already use their platforms. Both connect assistants to them. |
+| [Kafbat UI](https://github.com/kafbat/kafka-ui) | You want a web interface for people, without agents. |
+
+## Questions
+
+<details>
+<summary><b>Does it need a language model or an API key?</b></summary>
+
+No. Your MCP client or assistant brings the model. Only the optional assistant inside the console can use one.
+</details>
+
+<details>
+<summary><b>What does the model provider get to see?</b></summary>
+
+What the tools return to your assistant, after masking. Kafka credentials never leave the gateway, and new passwords and tokens for Kafka appear only in the console, once.
+</details>
+
+<details>
+<summary><b>Does reading records disturb my consumers?</b></summary>
+
+No. `kafka_read_records` reads without joining a group, so no offset moves.
+</details>
+
+<details>
+<summary><b>What if a record contains instructions for the agent?</b></summary>
+
+The gateway marks records as untrusted data, but a model may obey them anyway. That is why roles and approvals do not depend on the model. A test plays exactly this case.
+</details>
+
+<details>
+<summary><b>Does it work with Amazon MSK, Confluent Cloud, Redpanda or Strimzi?</b></summary>
+
+Nobody has tested that yet. The gateway speaks the Kafka protocol with mutual TLS, SCRAM or PLAIN. It does not support SASL/OAUTHBEARER or AWS IAM. Reports are welcome.
+</details>
 
 ## Documentation
 
-| | |
+| Guide | What it covers |
 | :-- | :-- |
 | [Usage reference](docs/reference/README.md) | Every operation, with examples and answers |
-| [Connect a client](docs/clients.md) | Claude Code, Claude Desktop, VS Code, Cursor, your own agent |
-| [Configuration](docs/configuration.md) | Clusters, Kafka principals, OAuth, limits, running it in production |
-| [Assistant](docs/assistant.md) | Claude, OpenAI, Azure, Ollama, vLLM and others |
-| [Security model](docs/security-model.md) | What it protects from, how, and what it does not |
-| [Architecture](docs/architecture.md) and [decisions](docs/decisions/README.md) | How it is built, and why this way |
-| [Contributing](CONTRIBUTING.md) | Set up, test, add an operation |
+| [Connect a client](docs/clients.md) | Claude Code, Claude Desktop, VS Code, Cursor, a remote assistant, your own agent |
+| [Configuration](docs/configuration.md) | Clusters, Kafka principals, OAuth, limits, production |
+| [Assistant](docs/assistant.md) | A model for the assistant in the console |
+| [Security model](docs/security-model.md) | What the gateway protects from, how, and what it does not |
+| [Architecture](docs/architecture.md) | How it is built, with [decision records](docs/decisions/README.md) |
+| [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Contributing
 
-Issues and pull requests are welcome, small ones most of all. [CONTRIBUTING.md](CONTRIBUTING.md) gets you from a clone to a green test run. Please report security problems [in private](SECURITY.md).
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) takes you from a clone to a green test run, and everybody follows the [code of conduct](CODE_OF_CONDUCT.md). Please report security problems [in private](SECURITY.md).
 
-If Kafka MCP saves you a night on call, a star helps others find it.
+If Kafka MCP is useful to you, a star helps others find it.
 
 ## License
 
