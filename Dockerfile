@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY console/package.json console/
@@ -14,13 +14,13 @@ COPY deploy/dev deploy/dev
 USER node
 CMD ["node", "deploy/dev/seed.ts"]
 
-FROM node:24-alpine AS modules
+FROM node:26-alpine AS modules
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY console/package.json console/
 RUN npm ci --omit=dev --workspaces=false --no-audit --no-fund
 
-FROM node:24-alpine AS gateway
+FROM node:26-alpine AS gateway
 LABEL org.opencontainers.image.title="kafka-mcp" \
   org.opencontainers.image.description="Permission-aware MCP gateway and admin console for Apache Kafka" \
   org.opencontainers.image.licenses="MIT"
